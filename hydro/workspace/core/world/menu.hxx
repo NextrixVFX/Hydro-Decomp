@@ -70,11 +70,13 @@ inline void c_world::action_exit( )
     else
         ui_json_child( m_menu_util, "GameResults" ) = member( m_race.util, "GameResults" );
     benchmark_after_exit( );   // ours
-    m_pause_menu.reset( );
+    m_pause_menu.reset( );   // its dtor 0x4BB330 unpauses the "game" category when quit from paused
     m_pause_binding.reset( );
     m_pause_root.reset( );
+    m_audio.music_stop( );   // 0x4B97E0's 0x4D3100 on g_vugameutil: the music channel stopped, the stream released
     if ( m_race.active )
         race_session_end( m_race );
+    audio_race_release( );   // the boats' / emitters' events go with their entities (the project's release)
     boxes_release( m_game_screen_state );
     m_game_screen_state = screen_state_t{ };
     screen_state_release( m_pause_screen_state );
@@ -261,6 +263,8 @@ inline void c_world::menu_enter( )
     m_menu_engine.m_platform = [ this ]( const char* what, int ) {
         if ( std::strcmp( what, "cloud" ) == 0 )   // 0x4BF96D 0x5547F0, 0x4BF978 0x4ABD60: the pair
             saves_commit( );
+        else if ( std::strcmp( what, "0x4D3100" ) == 0 )   // gameutil's music stop: Channel::stop, Sound::release, the asset
+            m_audio.music_stop( );
     };
     m_menu = std::make_unique< c_front_end >( m_menu_engine, m_constant_db );
     m_menu->enter( m_menu_util );

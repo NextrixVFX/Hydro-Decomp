@@ -568,9 +568,14 @@ inline void race_drive_driver( void* user, float dt )
         h.line_event = []( void* u, const char* name ) -> std::uint32_t {
             race_drive_t& d = race_drive_of( u );
             std::uint8_t* drv = d.nuisance_pilot.driver;
-            if ( !drv || !boat_audio_event_create( drv, 0xF8, name ? name : "", race_drive_fmod( d ) ) ) return 0u;
+            if ( !drv || !boat_audio_event_create( drv, 0xF8, name ? name : "", race_drive_fmod( d ) ) )
+            {
+                LOG_INFO( "race: nuisance %s line '%s' - no event", race_drive_boat( d ).name.c_str( ), name ? name : "" );
+                return 0u;
+            }
             std::uint32_t e;
             std::memcpy( &e, drv + 0xFC, 4 );
+            LOG_INFO( "race: nuisance %s line '%s' (event %08x)", race_drive_boat( d ).name.c_str( ), name, e );
             return e;
         };
         h.start = []( void* u, std::uint32_t e ) {

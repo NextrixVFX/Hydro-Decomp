@@ -605,7 +605,11 @@ private:
     void hud( int project, race_hud_verb_t verb, float dt );
     void ui_frame( );
 public:
-    ~c_world( ) { saves_exit( ); }   // 0x4DAA28
+    ~c_world( )   // 0x4DAA28
+    {
+        m_pause_menu.reset( );   // its dtor 0x4BB330 calls back into m_race / m_audio, destroyed before it otherwise
+        saves_exit( );
+    }
 
 private:
     // The saves (world/saves.hxx).

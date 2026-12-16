@@ -12,6 +12,7 @@
 // Reverb (no reverb definitions in the data), occlusion and doppler are likewise not applied.
 
 #include <workspace/core/audio/bank.hxx>
+#include <workspace/core/audio/dsp.hxx>
 #include <workspace/core/audio/fev.hxx>
 #include <workspace/core/audio/fmodex.hxx>
 #include <workspace/core/audio/mixer.hxx>
@@ -74,7 +75,7 @@ namespace audio
             const std::size_t slash = g.find( '/' );
             if ( slash == std::string::npos ) return 74;
             project( g.substr( 0, slash ) );
-            const std::string prefix = g + "/";
+            const std::string prefix = fold( g ) + "/";
             auto it = m_by_path.lower_bound( prefix );
             if ( it == m_by_path.end( ) || it->first.compare( 0, prefix.size( ), prefix ) != 0 ) return 74;
             m_groups.push_back( g );
@@ -371,7 +372,7 @@ namespace audio
                         a = b + 1;
                     }
                 }
-                m_by_path[ ev.path ] = t.index;
+                m_by_path[ fold( ev.path ) ] = t.index;
                 m_templates.push_back( std::move( t ) );
             }
             for ( auto& t : m_templates )
@@ -457,7 +458,7 @@ namespace audio
             const std::size_t slash = path.find( '/' );
             if ( slash == std::string::npos ) return -1;
             project( path.substr( 0, slash ) );
-            auto it = m_by_path.find( path );
+            auto it = m_by_path.find( fold( path ) );
             return it == m_by_path.end( ) ? -1 : it->second;
         }
 
@@ -469,6 +470,15 @@ namespace audio
             const std::uint32_t v = h - 1, t = v >> 8, s = v & 0xFF;
             if ( t >= m_templates.size( ) || s >= m_templates[ t ].instances.size( ) ) return nullptr;
             return &m_templates[ t ].instances[ s ];
+        }
+
+        // FMOD resolves group and event names with its case-insensitive compare (sub_10004950: A-Z folded) - the game
+        // asks for "Global/UI_and_menu/low_boost_beep" of an event authored "UI_and_Menu".
+        static std::string fold( std::string t )
+        {
+            for ( char& c : t )
+                if ( static_cast< unsigned char >( c - 'A' ) <= 25u ) c = static_cast< char >( c + 32 );
+            return t;
         }
 
         int R( ) { return rand ? rand( ) : 0; }
@@ -850,6 +860,16 @@ namespace audio
             return 0;
         }
 
+        static float dsp_value( int type, std::uint32_t index, bool log_scale, float y )
+        {
+            float mn, mx;
+            dsp_range( type, static_cast< int >( index ), mn, mx );
+            const bool cutoff = index == 0 && ( type == k_dsp_highpass || type == k_dsp_lowpass || type == k_dsp_itlowpass || type == k_dsp_lowpass_simple );
+            if ( log_scale && cutoff )
+                return std::exp( ( std::log( mx ) - std::log( mn ) ) * y + std::log( mn ) );
+            return ( mx - mn ) * y + mn;
+        }
+
         static bool in_region( const fev_sound_t& rec, float v )
         {
             return ( rec.x <= v && v < rec.x + rec.width ) || ( v == 1.0f && rec.x <= v && v <= rec.x + rec.width );
@@ -903,16 +923,40 @@ namespace audio
                 const fev_layer_t& L = ev.layers[ l ];
                 const float lv = L.param < e.params.size( ) ? e.params[ L.param ].value : 0.0f;
                 const float lprev = L.param < e.params.size( ) ? e.params[ L.param ].prev : 0.0f;
-                // envelopes: volume (0x8) and pitch (0x10) multiply; named DSP envelopes are skipped (see the header)
+                // envelopes: volume (0x8) and pitch (0x10) multiply (sub_10022100). A named DSP envelope owns its effect
+                // (sub_10026450); a plain one whose parent is that owner drives the effect's other parameter; values map
+                // min + (max - min) y, or log for a cutoff (parameter 0 of the filters) when tail1 is set (sub_100269B0);
+                // a disabled owner (bit 0) bypasses its effect. Applied when the layer's flag bit 1 is set.
                 float env_vol = 1.0f, env_pitch = 1.0f;
+                mixer_t::fx_desc_t fx[ 8 ];
+                int fx_owner[ 8 ];
+                int fx_n = 0;
                 if ( complex )
-                    for ( const fev_envelope_t& env : L.envelopes )
+                {
+                    for ( std::size_t k = 0; k < L.envelopes.size( ); ++k )
                     {
-                        if ( !env.dsp.empty( ) || ( env.flags & 1 ) ) continue;
+                        const fev_envelope_t& env = L.envelopes[ k ];
                         const float x = env.tail0 < e.params.size( ) ? e.params[ env.tail0 ].value : 0.0f;
+                        if ( !env.dsp.empty( ) )
+                        {
+                            const int type = dsp_type_of( env.dsp.c_str( ) );
+                            if ( type == k_dsp_none || fx_n >= 8 || !( L.flags & 2 ) ) continue;
+                            fx[ fx_n ] = { };
+                            fx[ fx_n ].type = type;
+                            fx[ fx_n ].bypass = ( env.flags & 1 ) != 0;
+                            fx[ fx_n ].p[ env.param_index & 1 ] = dsp_value( type, env.param_index, env.tail1 != 0, envelope_y( env, x ) );
+                            fx_owner[ fx_n++ ] = static_cast< int >( k );
+                            continue;
+                        }
+                        if ( env.flags & 1 ) continue;
                         if ( env.flags & 0x8 ) env_vol *= envelope_y( env, x );
                         else if ( env.flags & 0x10 ) env_pitch *= std::exp2( 8.0f * envelope_y( env, x ) - 4.0f );
+                        else if ( env.parent != 0xFFFFFFFFu )
+                            for ( int j = 0; j < fx_n; ++j )
+                                if ( fx_owner[ j ] == static_cast< int >( env.parent ) )
+                                    fx[ j ].p[ env.param_index & 1 ] = dsp_value( fx[ j ].type, env.param_index, env.tail1 != 0, envelope_y( env, x ) );
                     }
+                }
                 for ( std::size_t s = 0; s < L.sounds.size( ); ++s )
                 {
                     const fev_sound_t& rec = L.sounds[ s ];
@@ -1024,6 +1068,7 @@ namespace audio
                         total = std::fmin( std::fmax( total, -1.0f ), 1.0f );
                         for ( float& k : m ) k *= total;
                         mixer->set( c.voice, m, freq * group_pitch );
+                        if ( fx_n ) mixer->set_fx( c.voice, fx, fx_n );
                         mixer->pause( c.voice, paused || c.delay > 0.0f );
                     }
                 }

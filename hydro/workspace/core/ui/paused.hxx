@@ -76,6 +76,11 @@ inline void ui_pause_background( ui_gfx_sort_t& sort, const ui_font_draw_env_t& 
 class c_ui_pause_menu
 {
 public:
+    // The destructor 0x4BB330's first half: still paused (+0x30) -> the tick manager vt+0x30, getCategory "game"
+    // vt+0x30 setPaused( 0 ), +0x30 = 0, gameutil +0x60 = 0, analytics "Unpause" - unpaused_enter's sequence. Quitting
+    // from the pause menu destroys it paused; this is what gives the next race its sound back.
+    ~c_ui_pause_menu( ) { unpaused_enter( ); }
+
     bool paused( ) const { return m_gate.paused; }   // ours: world/benchmark.hxx
     // `colour`: +0x32 (0xFF000000 from the ctor, then ConstantDB UI / PauseMenuBackgroundColor's 0x4FDEC0).
     c_ui_pause_menu( pause_menu_t& gate, ui_pause_hooks_t hooks, std::uint32_t colour ) : m_gate( gate ), m_hooks( std::move( hooks ) ), m_colour( colour )

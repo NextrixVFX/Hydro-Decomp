@@ -10,11 +10,13 @@
 // mix is when converted to the device format.
 
 #include <workspace/core/audio/bank.hxx>
+#include <workspace/core/audio/dsp.hxx>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <memory>
+#include <map>
 #include <mutex>
 #include <vector>
 
@@ -42,6 +44,7 @@ namespace audio
         bool paused = false;
         bool ended = false;          // a oneshot ran out (the owner reads it, then stops the voice)
         float hist[ 2 ] = { }, hist_next[ 2 ] = { };   // a stream's interpolation window
+        std::vector< dsp_t > fx;     // its layer's effects, in order (dsp.hxx)
     };
 
     struct mixer_t
@@ -110,6 +113,28 @@ namespace audio
             }
         }
 
+        // The layer's effects: `types[ k ]` with parameters `p0 / p1` (NaN = untouched); a bypassed one is skipped.
+        struct fx_desc_t { int type = 0; float p[ 2 ] = { NAN, NAN }; bool bypass = false; };
+        void set_fx( std::uint32_t id, const fx_desc_t* d, int n )
+        {
+            std::lock_guard< std::mutex > lock( m_mutex );
+            voice_t* v = find( id );
+            if ( !v ) return;
+            if ( static_cast< int >( v->fx.size( ) ) != n )
+            {
+                v->fx.assign( static_cast< std::size_t >( n ), dsp_t{ } );
+                for ( int k = 0; k < n; ++k ) v->fx[ k ].create( d[ k ].type, static_cast< float >( m_rate ? m_rate : 48000u ) );
+            }
+            for ( int k = 0; k < n; ++k )
+            {
+                dsp_t& x = v->fx[ k ];
+                if ( x.type != d[ k ].type ) x.create( d[ k ].type, static_cast< float >( m_rate ? m_rate : 48000u ) );
+                for ( int i = 0; i < 2; ++i ) if ( !std::isnan( d[ k ].p[ i ] ) ) x.set( i, d[ k ].p[ i ] );
+                m_bypass[ id ].resize( static_cast< std::size_t >( n ) );
+                m_bypass[ id ][ k ] = d[ k ].bypass;
+            }
+        }
+
         void pause( std::uint32_t id, bool paused )
         {
             std::lock_guard< std::mutex > lock( m_mutex );
@@ -121,6 +146,7 @@ namespace audio
         {
             std::lock_guard< std::mutex > lock( m_mutex );
             m_voices.erase( std::remove_if( m_voices.begin( ), m_voices.end( ), [ id ]( const voice_t& v ) { return v.id == id; } ), m_voices.end( ) );
+            m_bypass.erase( id );
         }
 
         // False once the voice is gone or a oneshot reached its end.
@@ -150,10 +176,24 @@ namespace audio
             {
                 if ( v.paused || v.ended )
                     continue;
+                float* dst = out;
+                if ( !v.fx.empty( ) )
+                {
+                    std::fill( m_scratch.begin( ), m_scratch.end( ), 0.0f );
+                    dst = m_scratch.data( );
+                }
                 if ( v.stream )
-                    mix_stream( v, out, frames, rate );
+                    mix_stream( v, dst, frames, rate );
                 else if ( v.wave && v.wave->frames > 0 )
-                    mix_wave( v, out, frames, rate );
+                    mix_wave( v, dst, frames, rate );
+                if ( !v.fx.empty( ) )
+                {
+                    const auto by = m_bypass.find( v.id );
+                    for ( std::size_t k = 0; k < v.fx.size( ); ++k )
+                        if ( by == m_bypass.end( ) || k >= by->second.size( ) || !by->second[ k ] )
+                            v.fx[ k ].process( m_scratch.data( ), frames );
+                    for ( unsigned i = 0; i < 2 * frames; ++i ) out[ i ] += m_scratch[ i ];
+                }
             }
             for ( unsigned i = 0; i < 2 * frames; ++i )
                 out[ i ] = std::clamp( out[ i ], -1.0f, 1.0f );
@@ -249,5 +289,6 @@ namespace audio
         std::mutex m_mutex;
         std::vector< voice_t > m_voices;
         std::vector< float > m_scratch;
+        std::map< std::uint32_t, std::vector< bool > > m_bypass;
     };
 }
