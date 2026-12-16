@@ -1,4 +1,5 @@
 #include <impl/includes.hxx>
+#include <workspace/core/audio/test.hxx>
 
 #if HYDRO_HOST_WASM
 #  include <emscripten/wget.h>
@@ -51,6 +52,12 @@ int main( int argc, char** argv )
         LOG_ERROR( "--selftest needs the oracle's golden vectors (hydro-tools/oracle/golden.py); this build has none" );
         return 2;
 #endif
+    }
+    // --audio-test[=pack] [--audio-out=dir]: decode every audio asset offline and report levels (ours; audio/test.hxx).
+    if ( const char* pack = c_engine::option( "audio-test" ) )
+    {
+        const char* out = c_engine::option( "audio-out" );
+        return audio::audio_test( pack[ 0 ] ? pack : "Base.apf", out ? out : "" );
     }
     c_engine::guard( );
 #if HYDRO_HOST_WASM

@@ -51,6 +51,7 @@ public:
 
         const spikes::scope_t spike( spikes::k_game_rest );
         m_world.scene_frame( dt );
+        m_world.audio_frame( dt );
         c_engine::camera( m_world.eye( ), m_world.target( ), m_world.far_plane( ) );
     }
 

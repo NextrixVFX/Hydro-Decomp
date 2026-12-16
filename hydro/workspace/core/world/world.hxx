@@ -43,6 +43,7 @@
 #include <workspace/core/world/hudpass.hxx>
 #include <workspace/core/world/mode.hxx>
 #include <workspace/core/world/foliage.hxx>
+#include <workspace/core/audio/vuaudio.hxx>
 #include <workspace/core/assets/texture.hxx>
 #include <workspace/utility/logger.hxx>
 #include <workspace/utility/trace.hxx>
@@ -715,8 +716,71 @@ private:
         if ( m_sound.get_event && m_sound.get_event( m_sound.user, name, 1u, &event, nullptr ) == 0 && m_sound.start )
             m_sound.start( m_sound.user, event );
     }
-    // 0x4D2DE0. Left unwired: the mixer crashes and the music streams still sound wrong.
-    void music_cue( ) {}
+    // 0x4D2DE0 (g_vugameutil): DevConfig "MusicMute" (a dev switch: never set here) or a playing music channel ->
+    // nothing. Else ConstantDB's MusicList (an array, non-empty); the gameutil root's Music/Order: absent (tag 0) ->
+    // filled with the shuffle 0x50FF40 of 0..n-1 on VuRandom 0x736810 (each element cleared, then int) and Music/Index
+    // read as is; present -> Index = (asInt(Index) + 1) % n written. The track = asInt(Order[Index]) (0x4FBC60 grows
+    // the array), its entry when 0 <= track < n (else an empty container), AudioEvent, Volume -> +0x48 =
+    // (float)pow( 10.0, Volume x 0.05f ); 0x564510 loads it and, on success, 0x564760 plays it and Channel::setVolume.
+    void music_cue( )
+    {
+        audio_init( );
+        if ( m_audio.music_playing( ) )
+            return;
+        if ( m_constant_db.tag == 0 )
+        {
+            std::vector< std::uint8_t > bytes;
+            if ( m_archive.read( "VuDBAsset/ConstantDB", bytes ) )
+                m_constant_db = c_reader( bytes ).parse( );
+        }
+        const value_t& list = member( member( m_constant_db, "VuDBAsset" ), "MusicList" );
+        if ( list.tag != 5 || list.list.empty( ) )
+            return;
+        const int n = static_cast< int >( list.list.size( ) );
+        json_member( json_member( m_game_util, "Music" ), "Order" );
+        json_member( json_member( m_game_util, "Music" ), "Index" );
+        value_t& music = json_member( m_game_util, "Music" );
+        value_t& order = json_member( music, "Order" );
+        value_t& index = json_member( music, "Index" );
+        const auto as_int = []( const value_t& v ) -> int {   // 0x4FC450
+            if ( v.tag == 1 ) return v.integer;
+            if ( v.tag == 2 ) return static_cast< int >( v.real );
+            if ( v.tag == 7 ) return static_cast< int >( json_lo( v ) );
+            return 0;
+        };
+        const auto element = []( value_t& a, int i ) -> value_t& {   // 0x4FBC60
+            if ( a.tag != 5 ) { json_clear( a ); a.tag = 5; a.kind = value_t::kind_t::list; }
+            if ( i >= static_cast< int >( a.list.size( ) ) ) a.list.resize( static_cast< std::size_t >( i ) + 1 );
+            return a.list[ static_cast< std::size_t >( i ) ];
+        };
+        int at;
+        if ( order.tag == 0 )
+        {
+            std::vector< int > shuffled( static_cast< std::size_t >( n ) );
+            ui_shuffle( m_vurandom, n, shuffled.data( ) );
+            for ( int i = 0; i < n; ++i )
+                json_set_int( element( order, i ), shuffled[ static_cast< std::size_t >( i ) ] );
+            at = as_int( index );
+        }
+        else
+        {
+            at = ( as_int( index ) + 1 ) % n;
+            json_set_int( index, at );
+        }
+        const int track = as_int( element( order, at ) );
+        static const value_t empty{ };
+        const value_t& entry = track >= 0 && track < n ? list.list[ static_cast< std::size_t >( track ) ] : empty;
+        const value_t& event = member( entry, "AudioEvent" );
+        const std::string name = event.tag == 4 ? event.text : std::string( );
+        const float level = static_cast< float >( std::pow( 10.0, static_cast< double >( json_as_float( member( entry, "Volume" ) ) * 0.05f ) ) );
+        m_audio.music_volume = level;
+        if ( m_audio.music_load( name ) )
+        {
+            m_audio.music_play( );
+            m_audio.music_set_volume( level );
+            LOG_INFO( "audio: music '%s' (MusicList %d, %.3f)", name.c_str( ), track, level );
+        }
+    }
     logic_services_t m_logic_services;
     value_t m_profile_temp;                             // g 0x759084 +0x18
     value_t m_option_db;                                // gameutil +0x34
@@ -2421,26 +2485,86 @@ private:
     std::map< std::string, std::uint32_t > m_static_pfx;   // VuStaticPfxEntity path -> its +0x94 instance (0: none)
     std::map< std::string, entity_t* > m_entities;   // every tree entity by its graph path
     light_manager_t m_lights;                        // g_vulightmanager 0x759094's +0xCC .. +0xF8 (world/settings.hxx)
-    // Audio is left out. The mixer crashes, and the music streams still sound wrong. The hooks stay so callers
-    // have somewhere to go; none of them start a device.
+    // The audio platform: FMOD's event system and mixer recreated (core/audio), FMOD's imports answered by it.
+    audio::vuaudio_t m_audio;
+    bool m_audio_ready = false;
     sound_hooks_t m_sound = make_sound_hooks( this );
     int m_sound_calls[ 6 ] = { };   // getEvent, setCallback, stop, start, set3DAttributes, setWorldTransform
     static sound_hooks_t make_sound_hooks( c_world* self )
     {
         sound_hooks_t h;
         h.user = self;
-        h.get_event = []( void* u, const char*, std::uint32_t, std::uint32_t* ev, const void* ) {
-            ++static_cast< c_world* >( u )->m_sound_calls[ 0 ];
-            if ( ev )
-                *ev = 0;
-            return 1;
+        h.get_event = []( void* u, const char* name, std::uint32_t, std::uint32_t* ev, const void* ) {
+            c_world& w = *static_cast< c_world* >( u );
+            ++w.m_sound_calls[ 0 ];
+            w.audio_init( );
+            return w.m_audio.events.get_event( name, ev );
         };
-        h.set_callback = []( void* u, std::uint32_t, std::uint32_t, const void* ) { ++static_cast< c_world* >( u )->m_sound_calls[ 1 ]; };
-        h.stop = []( void* u, std::uint32_t, bool ) { ++static_cast< c_world* >( u )->m_sound_calls[ 2 ]; };
-        h.start = []( void* u, std::uint32_t ) { ++static_cast< c_world* >( u )->m_sound_calls[ 3 ]; };
-        h.attributes = []( void* u, std::uint32_t, const float*, const float*, const float* ) { ++static_cast< c_world* >( u )->m_sound_calls[ 4 ]; };
+        h.set_callback = []( void* u, std::uint32_t ev, std::uint32_t callback, const void* holder ) {
+            c_world& w = *static_cast< c_world* >( u );
+            ++w.m_sound_calls[ 1 ];
+            w.m_audio.events.set_callback( ev, callback, reinterpret_cast< std::uintptr_t >( holder ) );
+        };
+        h.stop = []( void* u, std::uint32_t ev, bool immediate ) {
+            c_world& w = *static_cast< c_world* >( u );
+            ++w.m_sound_calls[ 2 ];
+            w.m_audio.events.stop( ev, immediate );
+        };
+        h.start = []( void* u, std::uint32_t ev ) {
+            c_world& w = *static_cast< c_world* >( u );
+            ++w.m_sound_calls[ 3 ];
+            w.m_audio.events.start( ev );
+        };
+        h.attributes = []( void* u, std::uint32_t ev, const float* position, const float* velocity, const float* ) {
+            c_world& w = *static_cast< c_world* >( u );
+            ++w.m_sound_calls[ 4 ];
+            w.m_audio.events.attributes( ev, position, velocity );
+        };
         return h;
     }
+    // MSVCR110's rand (the CRT's published LCG, see m_crt_rand): the game's and fmod_event's draws share it.
+    std::int32_t crt_rand( )
+    {
+        m_crt_rand = m_crt_rand * 214013u + 2531011u;
+        return static_cast< std::int32_t >( ( m_crt_rand >> 16 ) & 0x7FFFu );
+    }
+    // Once, on the first audio call: the event system reads the pack, draws from the CRT rand, and calls back into
+    // the game's two FMOD event callbacks; the output device opens (--no-audio keeps it closed).
+    void audio_init( )
+    {
+        if ( m_audio_ready )
+            return;
+        m_audio_ready = true;
+        m_audio.events.mixer = &m_audio.mixer;
+        m_audio.events.rand = [ this ]( ) { return crt_rand( ); };
+        m_audio.events.read = [ this ]( const std::string& asset, std::vector< std::uint8_t >& out ) { return m_archive.read( asset.c_str( ), out ); };
+        m_audio.events.call = [ this ]( std::uint32_t callback, std::uint32_t, int type, const char*, int* p2, std::uintptr_t userdata ) -> int {
+            if ( callback == g_sound_event_callback && userdata )   // 0x50FBB0 (world/sound.hxx)
+                return static_cast< int >( sound_event_callback( *reinterpret_cast< sound_event_t* >( userdata ), static_cast< std::uint32_t >( type ), m_sound ) );
+            if ( callback == 0x4B8180u )                            // the voice-over callback (world/voice.hxx)
+            {
+                vo_ready( );
+                return vo_event_callback( m_vo, type, p2, static_cast< std::int32_t >( userdata ), m_vo_hooks );
+            }
+            return 0;
+        };
+        if ( c_engine::option( "no-audio" ) == nullptr )
+            m_audio.mixer.open( );
+    }
+public:
+    // After the scene's frame: the listener (the drawn camera), then VuAudio's update 0x4F9780.
+    void audio_frame( float dt )
+    {
+        if ( !m_audio_ready )
+            return;
+        float f[ 3 ] = { m_target[ 0 ] - m_eye[ 0 ], m_target[ 1 ] - m_eye[ 1 ], m_target[ 2 ] - m_eye[ 2 ] };
+        const float n = std::sqrt( f[ 0 ] * f[ 0 ] + f[ 1 ] * f[ 1 ] + f[ 2 ] * f[ 2 ] );
+        if ( n > 1e-6f ) { f[ 0 ] /= n; f[ 1 ] /= n; f[ 2 ] /= n; }
+        const float up[ 3 ] = { 0.0f, 0.0f, 1.0f };
+        m_audio.events.listener( m_eye, nullptr, f, up );
+        m_audio.update( dt );
+    }
+private:
     std::unique_ptr< c_action_mode > m_action;   // the game mode manager's current mode in a front-end race (world/action.hxx)
     action_fade_t m_fade;                        // g_vufademanager 0x758FC4
     std::function< void( ) > m_action_level;     // LoadLevel's enter while load_scene runs
@@ -2466,17 +2590,13 @@ private:
         if ( m_vo_ready )
             return;
         m_vo_ready = true;
-        m_vo_hooks.rand = [ this ]( ) -> std::int32_t {
-            m_crt_rand = m_crt_rand * 214013u + 2531011u;
-            return static_cast< std::int32_t >( ( m_crt_rand >> 16 ) & 0x7FFFu );
-        };
+        m_vo_hooks.rand = [ this ]( ) -> std::int32_t { return crt_rand( ); };
         m_vo_hooks.get_event = [ this ]( const std::string& name, std::uint32_t& event ) {
             return m_sound.get_event ? m_sound.get_event( m_sound.user, name.c_str( ), 1u, &event, nullptr ) : 1;
         };
-        // setCallback( event, 0x4B8180, the waveform ): the audio platform's hook carries a holder, not the userdata word.
-        m_vo_hooks.set_callback = [ this ]( std::uint32_t event, std::int32_t ) {
-            if ( m_sound.set_callback )
-                m_sound.set_callback( m_sound.user, event, 0x4B8180u, nullptr );
+        // setCallback( event, 0x4B8180, userdata = the waveform ): its SOUNDDEF_SELECTINDEX answers that waveform.
+        m_vo_hooks.set_callback = [ this ]( std::uint32_t event, std::int32_t wave ) {
+            m_audio.events.set_callback( event, 0x4B8180u, static_cast< std::uintptr_t >( static_cast< std::uint32_t >( wave ) ) );
         };
         m_vo_hooks.start = [ this ]( std::uint32_t event ) {
             if ( m_sound.start )
@@ -2487,8 +2607,8 @@ private:
             if ( m_vo_subtitles++ == 0 )
                 LOG_WARNING( "voice over: the subtitle manager g 0x758FE4 vt+0x1C('%s') - not recreated (counted)", text );
         };
-        m_vo_hooks.duck = [ this ]( const std::string&, float, float ) -> std::uint32_t { ++m_vo_ducks; return 0u; };
-        m_vo_hooks.unduck = [ this ]( std::uint32_t ) { ++m_vo_ducks; };
+        m_vo_hooks.duck = [ this ]( const std::string& category, float volume, float time ) -> std::uint32_t { ++m_vo_ducks; return m_audio.duck( category, volume, time ); };
+        m_vo_hooks.unduck = [ this ]( std::uint32_t handle ) { ++m_vo_ducks; m_audio.unduck( handle ); };
         m_vo_hooks.viewports = [ this ]( ) { return static_cast< std::int32_t >( m_race.world.viewports ); };
         m_vo_hooks.boat_ok = [ this ]( const void* boat ) { return race_session_vo_boat_ok( m_race, boat ); };
         std::vector< std::uint8_t > bytes;

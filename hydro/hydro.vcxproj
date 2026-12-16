@@ -105,6 +105,122 @@
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="main.cxx" />
+    <ClCompile Include="impl\audio.c">
+      <WarningLevel>Level1</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+    </ClCompile>
+    <ClCompile Include="..\third_party\celt-0.11.0\libcelt\bands.c">
+      <PreprocessorDefinitions>CUSTOM_MODES;USE_ALLOCA;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\celt-0.11.0\libcelt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)celt\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\third_party\celt-0.11.0\libcelt\celt.c">
+      <PreprocessorDefinitions>CUSTOM_MODES;USE_ALLOCA;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\celt-0.11.0\libcelt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)celt\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\third_party\celt-0.11.0\libcelt\cwrs.c">
+      <PreprocessorDefinitions>CUSTOM_MODES;USE_ALLOCA;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\celt-0.11.0\libcelt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)celt\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\third_party\celt-0.11.0\libcelt\entcode.c">
+      <PreprocessorDefinitions>CUSTOM_MODES;USE_ALLOCA;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\celt-0.11.0\libcelt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)celt\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\third_party\celt-0.11.0\libcelt\entdec.c">
+      <PreprocessorDefinitions>CUSTOM_MODES;USE_ALLOCA;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\celt-0.11.0\libcelt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)celt\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\third_party\celt-0.11.0\libcelt\entenc.c">
+      <PreprocessorDefinitions>CUSTOM_MODES;USE_ALLOCA;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\celt-0.11.0\libcelt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)celt\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\third_party\celt-0.11.0\libcelt\kiss_fft.c">
+      <PreprocessorDefinitions>CUSTOM_MODES;USE_ALLOCA;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\celt-0.11.0\libcelt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)celt\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\third_party\celt-0.11.0\libcelt\laplace.c">
+      <PreprocessorDefinitions>CUSTOM_MODES;USE_ALLOCA;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\celt-0.11.0\libcelt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)celt\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\third_party\celt-0.11.0\libcelt\mathops.c">
+      <PreprocessorDefinitions>CUSTOM_MODES;USE_ALLOCA;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\celt-0.11.0\libcelt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)celt\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\third_party\celt-0.11.0\libcelt\mdct.c">
+      <PreprocessorDefinitions>CUSTOM_MODES;USE_ALLOCA;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\celt-0.11.0\libcelt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)celt\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\third_party\celt-0.11.0\libcelt\modes.c">
+      <PreprocessorDefinitions>CUSTOM_MODES;USE_ALLOCA;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\celt-0.11.0\libcelt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)celt\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\third_party\celt-0.11.0\libcelt\pitch.c">
+      <PreprocessorDefinitions>CUSTOM_MODES;USE_ALLOCA;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\celt-0.11.0\libcelt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)celt\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\third_party\celt-0.11.0\libcelt\plc.c">
+      <PreprocessorDefinitions>CUSTOM_MODES;USE_ALLOCA;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\celt-0.11.0\libcelt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)celt\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\third_party\celt-0.11.0\libcelt\quant_bands.c">
+      <PreprocessorDefinitions>CUSTOM_MODES;USE_ALLOCA;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\celt-0.11.0\libcelt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)celt\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\third_party\celt-0.11.0\libcelt\rate.c">
+      <PreprocessorDefinitions>CUSTOM_MODES;USE_ALLOCA;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\celt-0.11.0\libcelt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)celt\</ObjectFileName>
+    </ClCompile>
+    <ClCompile Include="..\third_party\celt-0.11.0\libcelt\vq.c">
+      <PreprocessorDefinitions>CUSTOM_MODES;USE_ALLOCA;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <AdditionalIncludeDirectories>$(ProjectDir)..\third_party\celt-0.11.0\libcelt;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>TurnOffAllWarnings</WarningLevel>
+      <SDLCheck>false</SDLCheck>
+      <ObjectFileName>$(IntDir)celt\</ObjectFileName>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="impl\includes.hxx" />
