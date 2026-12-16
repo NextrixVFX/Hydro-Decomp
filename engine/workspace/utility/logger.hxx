@@ -69,10 +69,50 @@ namespace logger
                 line( ).append( piece, static_cast< std::size_t >( size ) < sizeof( piece ) ? static_cast< std::size_t >( size ) : sizeof( piece ) - 1 );
         }
 
+        // Ours: every line also goes to hydro.log beside the exe (rewritten each run, colour codes stripped), so a session
+        // started from a shortcut or Explorer still leaves its log behind. Flushed per line: a crash keeps what came before.
+        static inline std::FILE* log_file( ) noexcept
+        {
+            static std::FILE* file = [ ]( ) -> std::FILE* {
+                char path[ 520 ] = { };
+#if defined( _WIN32 )
+                const DWORD n = GetModuleFileNameA( nullptr, path, static_cast< DWORD >( sizeof( path ) ) );
+                std::string p( path, n );
+                const std::size_t slash = p.find_last_of( "\\/" );
+                p = ( slash == std::string::npos ? std::string( ) : p.substr( 0, slash + 1 ) ) + "hydro.log";
+                std::FILE* f = nullptr;
+                if ( fopen_s( &f, p.c_str( ), "wb" ) != 0 )
+                    return nullptr;
+                return f;
+#else
+                return std::fopen( "hydro.log", "wb" );
+#endif
+            }( );
+            return file;
+        }
+
         static inline void flush( ) noexcept
         {
             std::fwrite( line( ).data( ), 1, line( ).size( ), stdout );
             std::fflush( stdout );
+            if ( std::FILE* f = log_file( ) )
+            {
+                const std::string& t = line( );
+                std::string plain;
+                plain.reserve( t.size( ) );
+                for ( std::size_t i = 0; i < t.size( ); ++i )
+                {
+                    if ( t[ i ] == '\x1b' && i + 1 < t.size( ) && t[ i + 1 ] == '[' )
+                    {
+                        i += 2;
+                        while ( i < t.size( ) && t[ i ] != 'm' ) ++i;
+                        continue;
+                    }
+                    plain += t[ i ];
+                }
+                std::fwrite( plain.data( ), 1, plain.size( ), f );
+                std::fflush( f );
+            }
             line( ).clear( );
         }
 
