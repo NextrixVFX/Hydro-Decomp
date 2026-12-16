@@ -2618,6 +2618,7 @@ public:
                          l.pos[ 0 ], l.pos[ 1 ], l.pos[ 2 ], l.forward[ 0 ], l.forward[ 1 ], l.forward[ 2 ], m_audio.events.playing_count( ),
                          m_audio.music_voice, m_audio.music_channel * m_audio.events.category_gain( "music" ), m_audio.music_channel,
                          m_audio.events.category_gain( "music" ) );
+            LOG_VERBOSE( "audio: loudest channels:%s", m_audio.events.loudest( 12 ).c_str( ) );
         }
         if ( m_action )
             m_action->music_state( m_audio.music_voice != 0, m_audio.music_volume );

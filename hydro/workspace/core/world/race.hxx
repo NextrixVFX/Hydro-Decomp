@@ -647,7 +647,8 @@ inline bool race_load_boats( race_game_t& game, const value_t& game_data, const 
 struct race_boat_init_hooks_t
 {
     std::function< void( const std::string& row ) > call;
-    std::function< bool( ) > engine_ready;
+    std::function< bool( ) > engine_ready;   // 0x50FBF0 on the engine's run slot, and on true its FMOD start (both the hook's)
+    std::function< void( ) > hull_audio;     // 0x4191F0 on the hull (its two loops)
     // The boat manager g 0x758FB8 and this boat's entry (its 0x520 image) and
     // driver kind: when set, 0x4AAF60 / 0x4AB040 run as boat manager.hxx's
     // boat_manager_add / _remove (the row is still recorded - the case
@@ -689,6 +690,8 @@ inline void race_boat_game_initialize( const void* boat, tick_manager_t& tm, con
         hooks.slot17( );
     call( "driver slot6 driver" );
     call( "0x4191F0 hull" );
+    if ( hooks.hull_audio )
+        hooks.hull_audio( );
     call( "0x50FBF0 engine+0xC4 Engine/Ev" );
     if ( hooks.engine_ready && hooks.engine_ready( ) )
         call( "FMOD start engine+0xC4 0xE7E7" );

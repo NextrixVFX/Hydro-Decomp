@@ -2963,4 +2963,66 @@ inline void race_session_boat_events( race_session_t& s )
 
 #include <workspace/core/world/ghostplay.hxx>
 #include <workspace/core/world/autopilot.hxx>
+// The engine's / hull's FMOD side (boat state.hxx boat_engine_audio_hooks_t) on the session's audio platform
+// (world/sound.hxx): release = setCallback( h, 0, 0 ) + stop( h, false ); getEvent( mode 1 ) and on FMOD_OK
+// setCallback( h, 0x50FBB0, the holder at image + slot ); parameter = getParameter and, on FMOD_OK, setValue.
+inline boat_engine_audio_hooks_t race_session_fmod( race_session_t& s )
+{
+    boat_engine_audio_hooks_t a;
+    a.user = &s;
+    static const auto snd = []( void* u ) -> const sound_hooks_t* { return static_cast< race_session_t* >( u )->world.sound; };
+    a.release = []( void* u, std::uint32_t e ) {
+        const sound_hooks_t* h = snd( u );
+        if ( !h ) return;
+        if ( h->set_callback ) h->set_callback( h->user, e, 0u, nullptr );
+        if ( h->stop ) h->stop( h->user, e, false );
+    };
+    a.get_event = []( void* u, std::uint8_t* image, int slot, const std::string& name, std::uint32_t* e ) -> bool {
+        const sound_hooks_t* h = snd( u );
+        if ( !h || !h->get_event ) return false;
+        const void* holder = image ? image + slot : nullptr;
+        if ( h->get_event( h->user, name.c_str( ), 1u, e, holder ) != 0 ) return false;
+        if ( h->set_callback && holder ) h->set_callback( h->user, *e, g_sound_event_callback, holder );
+        return true;
+    };
+    a.start = []( void* u, std::uint32_t e ) { const sound_hooks_t* h = snd( u ); if ( h && h->start ) h->start( h->user, e ); };
+    a.attributes = []( void* u, std::uint32_t e, const float* position, const float* velocity ) {
+        const sound_hooks_t* h = snd( u );
+        if ( h && h->attributes ) h->attributes( h->user, e, position, velocity, nullptr );
+    };
+    a.parameter = []( void* u, std::uint32_t e, const char* name, float value ) {
+        const sound_hooks_t* h = snd( u );
+        std::uint32_t p = 0;
+        if ( h && h->get_parameter && h->get_parameter( h->user, e, name, &p ) == 0 && h->set_value ) h->set_value( h->user, p, value );
+    };
+    return a;
+}
+
+// gameInitialize 0x41D350's audio: 0x4191F0 on the hull - 0x50FBF0 on +0x134 with the name +0xD4, true -> start
+// (+0x138); then on +0x14C with +0x11C, true -> start (+0x150) - and the engine's run, 0x50FBF0 on +0xC4 with the
+// name +0x4C, true -> FMOD::Event::start( +0xC8 ).
+inline void race_session_hull_audio( race_session_t& s, race_session_boat_t& b )
+{
+    if ( !b.io.hull ) return;
+    const boat_engine_audio_hooks_t f = race_session_fmod( s );
+    for ( const auto [ slot, at ] : { std::pair< int, int >{ 0x134, 0xD4 }, std::pair< int, int >{ 0x14C, 0x11C } } )
+        if ( boat_audio_event_create( b.io.hull, slot, b.io.hull_strings[ at ], f ) )
+        {
+            std::uint32_t e;
+            std::memcpy( &e, b.io.hull + slot + 4, 4 );
+            f.start( f.user, e );
+        }
+}
+
+inline bool race_session_engine_run( race_session_t& s, race_session_boat_t& b )
+{
+    const boat_engine_audio_hooks_t f = race_session_fmod( s );
+    if ( !boat_audio_event_create( b.engine.object.image, 0xC4, b.engine.strings[ 0x4C ], f ) )
+        return false;
+    std::uint32_t e;
+    std::memcpy( &e, b.engine.object.image + 0xC8, 4 );
+    f.start( f.user, e );
+    return true;
+}
+
 #include <workspace/core/world/opening.hxx>

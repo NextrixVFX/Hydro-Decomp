@@ -127,6 +127,10 @@ struct boat_rig_inputs_t
     const std::uint8_t* engine = nullptr;
     void ( *voice )( void* user, const char* line ) = nullptr;
     void* voice_user = nullptr;
+    // The three event slots' names (anim +0x7C / +0x94 / +0xAC: BoostHardwareOpen / Close / BoostShutdown) and the
+    // FMOD side (world/drive.hxx race_drive_fmod): 0x50FBF0 on slot +0xC4 + 8k, start, set3DAttributes, parameters.
+    const char* names[ 3 ] = { "", "", "" };
+    const boat_engine_audio_hooks_t* fmod = nullptr;
 };
 
 inline void boat_rig_animation_tick( boat_rig_t& rig, const boat_rig_inputs_t& in, float dt )
@@ -165,6 +169,38 @@ inline void boat_rig_animation_tick( boat_rig_t& rig, const boat_rig_inputs_t& i
         if ( i.voice )
             i.voice( i.voice_user, line );
     };
+    for ( int k = 0; k < 3; ++k )
+    {
+        a.names[ k ] = in.names[ k ] ? in.names[ k ] : "";
+        a.event[ k ] = true;   // the update hook reads the slot's event (+0xC8 + 8k) as the tick's end reads it
+    }
+    if ( in.fmod )
+    {
+        h.event_create = []( void* u, int slot, const char* name ) {
+            const boat_rig_inputs_t& i = *static_cast< ctx_t* >( u )->in;
+            return boat_audio_event_create( i.anim, 0xC4 + 8 * slot, name ? name : "", *i.fmod );
+        };
+        h.event_start = []( void* u, int slot ) {
+            const boat_rig_inputs_t& i = *static_cast< ctx_t* >( u )->in;
+            std::uint32_t e;
+            std::memcpy( &e, i.anim + 0xC8 + 8 * slot, 4 );
+            if ( e && i.fmod->start ) i.fmod->start( i.fmod->user, e );
+        };
+        // per set event: set3DAttributes( position, velocity, 0 ) and "rpm" (0x66108C) / "speed" / "load" = engine +0xEC / +0xF0 / +0xF4
+        h.event_update = []( void* u, int slot, const float* position, const float* velocity, const float* values ) {
+            const boat_rig_inputs_t& i = *static_cast< ctx_t* >( u )->in;
+            std::uint32_t e;
+            std::memcpy( &e, i.anim + 0xC8 + 8 * slot, 4 );
+            if ( !e ) return;
+            if ( i.fmod->attributes ) i.fmod->attributes( i.fmod->user, e, position, velocity );
+            if ( i.fmod->parameter )
+            {
+                i.fmod->parameter( i.fmod->user, e, "rpm", values[ 0 ] );
+                i.fmod->parameter( i.fmod->user, e, "speed", values[ 1 ] );
+                i.fmod->parameter( i.fmod->user, e, "load", values[ 2 ] );
+            }
+        };
+    }
     boat_anim_tick( a, dt, h );
     for ( int k = 0; k < 3; ++k )
         if ( rig.has[ k ] )

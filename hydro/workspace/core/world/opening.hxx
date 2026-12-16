@@ -268,6 +268,8 @@ inline bool race_session_start( race_session_t& s, const std::string& mode, cons
         ih.slot17 = [ &s, &b ] { race_session_enable( s, b, true ); };
         ih.instigator = [ &s, &b ] { race_session_register_instigator( s, b ); };
         ih.anim_create = [ &b ] { race_session_create_rig( b ); };
+        ih.hull_audio = [ &s, &b ] { race_session_hull_audio( s, b ); };
+        ih.engine_ready = [ &s, &b ] { return race_session_engine_run( s, b ); };
         // 0x419FF0 on +0x234 (boat effects.hxx boat_pfx_create, the boat agent's) when the Pfx fill was bound and ran.
         ih.pfx_create = [ &s, &b ] {
             if ( !b.pfx_filled )
@@ -649,6 +651,8 @@ inline bool race_session_start( race_session_t& s, const std::string& mode, cons
                 ih.slot17 = [ &s, &b ] { race_session_enable( s, b, true ); };
                 ih.instigator = [ &s, &b ] { race_session_register_instigator( s, b ); };
                 ih.anim_create = [ &b ] { race_session_create_rig( b ); };
+        ih.hull_audio = [ &s, &b ] { race_session_hull_audio( s, b ); };
+        ih.engine_ready = [ &s, &b ] { return race_session_engine_run( s, b ); };
                 // 0x419FF0 on +0x234 (boat effects.hxx boat_pfx_create, the boat agent's) when the Pfx fill was bound and ran.
                 ih.pfx_create = [ &s, &b ] {
                     if ( !b.pfx_filled )

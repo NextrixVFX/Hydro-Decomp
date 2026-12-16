@@ -18,7 +18,9 @@
 #include <workspace/core/audio/mixer.hxx>
 #include <workspace/utility/logger.hxx>
 
+#include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -228,6 +230,28 @@ namespace audio
             m_listener_moved = false;
         }
 
+        // Ours (--verbose): the `n` loudest playing channels as "gain path" lines.
+        std::string loudest( int n ) const
+        {
+            std::vector< std::pair< float, std::string > > all;
+            for ( const auto& t : m_templates )
+                for ( const auto& e : t.instances )
+                    if ( e.playing )
+                        for ( const auto& layer : e.es )
+                            for ( const auto& x : layer )
+                                for ( const auto& c : x.children )
+                                    all.push_back( { c.last_gain, t.ev->path } );
+            std::sort( all.begin( ), all.end( ), []( const auto& a, const auto& b ) { return a.first > b.first; } );
+            std::string out;
+            char line[ 160 ];
+            for ( int k = 0; k < n && k < static_cast< int >( all.size( ) ); ++k )
+            {
+                std::snprintf( line, sizeof( line ), "\n    %.3f %s", all[ k ].first, all[ k ].second.c_str( ) );
+                out += line;
+            }
+            return out;
+        }
+
         int playing_count( ) const
         {
             int n = 0;
@@ -255,6 +279,7 @@ namespace audio
             bool delay_fresh = false;         // flag 0x800: the first frame is not counted
             int entry = 0;
             int channels = 1;
+            float last_gain = 0.0f;           // ours: the louder side of its last levels (--verbose report)
         };
 
         struct es_t                            // EventSound (SPEC Q2)
@@ -1069,6 +1094,7 @@ namespace audio
                         for ( float& k : m ) k *= total;
                         mixer->set( c.voice, m, freq * group_pitch );
                         if ( fx_n ) mixer->set_fx( c.voice, fx, fx_n );
+                        c.last_gain = std::fmax( m[ 0 ] + m[ 1 ], m[ 2 ] + m[ 3 ] );
                         mixer->pause( c.voice, paused || c.delay > 0.0f );
                     }
                 }

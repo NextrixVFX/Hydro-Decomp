@@ -292,39 +292,7 @@ inline void race_session_one_shot( race_session_t& s, const void* boat, int offs
 // The engine's / hull's FMOD side (boat state.hxx boat_engine_audio_hooks_t): release = setCallback( h, 0, 0 ) +
 // stop( h, false ); getEvent( mode 1 ) and on FMOD_OK setCallback( h, 0x50FBB0, the holder at image + slot );
 // parameter = getParameter and, on FMOD_OK, setValue.
-inline boat_engine_audio_hooks_t race_drive_fmod( race_drive_t& d )
-{
-    boat_engine_audio_hooks_t a;
-    a.user = &d;
-    a.release = []( void* u, std::uint32_t e ) {
-        const sound_hooks_t* h = race_drive_sound( *race_drive_of( u ).session );
-        if ( !h ) return;
-        if ( h->set_callback ) h->set_callback( h->user, e, 0u, nullptr );
-        if ( h->stop ) h->stop( h->user, e, false );
-    };
-    a.get_event = []( void* u, std::uint8_t* image, int slot, const std::string& name, std::uint32_t* e ) -> bool {
-        const sound_hooks_t* h = race_drive_sound( *race_drive_of( u ).session );
-        if ( !h || !h->get_event ) return false;
-        const void* holder = image ? image + slot : nullptr;
-        if ( h->get_event( h->user, name.c_str( ), 1u, e, holder ) != 0 ) return false;
-        if ( h->set_callback && holder ) h->set_callback( h->user, *e, g_sound_event_callback, holder );
-        return true;
-    };
-    a.start = []( void* u, std::uint32_t e ) {
-        const sound_hooks_t* h = race_drive_sound( *race_drive_of( u ).session );
-        if ( h && h->start ) h->start( h->user, e );
-    };
-    a.attributes = []( void* u, std::uint32_t e, const float* position, const float* velocity ) {
-        const sound_hooks_t* h = race_drive_sound( *race_drive_of( u ).session );
-        if ( h && h->attributes ) h->attributes( h->user, e, position, velocity, nullptr );
-    };
-    a.parameter = []( void* u, std::uint32_t e, const char* name, float value ) {
-        const sound_hooks_t* h = race_drive_sound( *race_drive_of( u ).session );
-        std::uint32_t p = 0;
-        if ( h && h->get_parameter && h->get_parameter( h->user, e, name, &p ) == 0 && h->set_value ) h->set_value( h->user, p, value );
-    };
-    return a;
-}
+inline boat_engine_audio_hooks_t race_drive_fmod( race_drive_t& d ) { return race_session_fmod( *d.session ); }
 
 // The boost sounds (0x41F9D0's "Global/UI_and_Menu/boost_xN" / "Global/UI_and_menu/low_boost_beep"): getEvent( mode 1 ),
 // start on FMOD_OK - no 3D attributes, no handle kept.
@@ -1480,6 +1448,11 @@ inline void race_drive_animation( race_drive_t& r, float dt )
         race_drive_t& d = *static_cast< race_drive_t* >( u );
         race_session_vo_say( *d.session, d.d.boat, line, false );
     };
+    auto& strings = race_drive_boat( r ).io.animation_strings;
+    const std::string n0 = strings[ 0x7C ], n1 = strings[ 0x94 ], n2 = strings[ 0xAC ];
+    in.names[ 0 ] = n0.c_str( ); in.names[ 1 ] = n1.c_str( ); in.names[ 2 ] = n2.c_str( );
+    const boat_engine_audio_hooks_t fmod = race_drive_fmod( r );
+    in.fmod = &fmod;
     std::uint32_t before, after;
     std::memcpy( &before, r.d.animation + 0x78, 4 );
     boat_rig_animation_tick( race_drive_boat( r ).rig, in, dt );
