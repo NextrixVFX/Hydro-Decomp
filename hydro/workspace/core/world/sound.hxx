@@ -50,6 +50,8 @@ struct sound_hooks_t
     // EventSystem::getGroup 0x64C33C and EventGroup::getEvent (vt+0x20, mode 1): FMOD_RESULT answers.
     int ( *get_group )( void* user, const char* path, std::uint32_t* group ) = nullptr;
     int ( *group_event )( void* user, std::uint32_t group, const char* name, std::uint32_t* event ) = nullptr;
+    // EventSystem::set3DListenerAttributes 0x64C310 (listener 0; position, velocity, forward, up).
+    void ( *listener )( void* user, const float* position, const float* velocity, const float* forward, const float* up ) = nullptr;
 };
 
 // 0x41E060 (BoostMisfire, the name at boat +0x1A4), 0x41E100 (jump, +0x1BC), 0x41E1A0 (jump refused, +0x1D4) and

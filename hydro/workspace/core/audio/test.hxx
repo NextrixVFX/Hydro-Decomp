@@ -154,6 +154,27 @@ namespace audio
                 LOG_INFO( "audio-test: event %-48s peak %.3f, rms %.1f dB, %u clipped, playing after %u", path, lv.peak, lv.rms_db( ), unsigned( lv.rails ), unsigned( es.playing_count( ) ) );
                 if ( !out_dir.empty( ) ) wav_write( out_dir + "/" + wav + ".wav", out, 48000 );
             };
+            {   // a music stream through the mixer, as vuaudio plays it (2D stereo, straight through)
+                std::vector< std::uint8_t > bytes;
+                auto st = std::make_shared< celt_stream_t >( );
+                if ( pack.read( "VuAudioStreamAsset/Music_Hydro", bytes ) && st->open( "Music_Hydro", std::move( bytes ) ) )
+                {
+                    const std::uint32_t v = mix.play_stream( st, false );
+                    const float m[ 4 ] = { 0.4f, 0.0f, 0.0f, 0.4f };
+                    mix.set( v, m, 1.0f );
+                    levels_t lv;
+                    std::vector< float > buf( 2 * 800 ), out;
+                    for ( int u = 0; u < 60 * 5; ++u )
+                    {
+                        mix.render( buf.data( ), 800, 48000 );
+                        for ( float x : buf ) lv.add( x );
+                        out.insert( out.end( ), buf.begin( ), buf.end( ) );
+                    }
+                    mix.stop( v );
+                    LOG_INFO( "audio-test: music through the mixer: peak %.3f, rms %.1f dB, %u clipped", lv.peak, lv.rms_db( ), unsigned( lv.rails ) );
+                    if ( !out_dir.empty( ) ) wav_write( out_dir + "/music_mixed.wav", out, 48000 );
+                }
+            }
             run( "Global/Voice/copilot", 4.0f, nullptr, nullptr, 0, 0, "copilot_7" );
             LOG_INFO( "audio-test: copilot SELECTINDEX answered %d, EVENTFINISHED %d", selected, finished );
             const float near_[ 3 ] = { 10.0f, 10.0f, 0.0f };

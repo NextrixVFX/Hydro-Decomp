@@ -2488,6 +2488,8 @@ private:
     // The audio platform: FMOD's event system and mixer recreated (core/audio), FMOD's imports answered by it.
     audio::vuaudio_t m_audio;
     bool m_audio_ready = false;
+    bool m_audio_listener_set = false;   // the race's Viewports tick set it this frame
+    float m_audio_log = 0.0f;
     sound_hooks_t m_sound = make_sound_hooks( this );
     int m_sound_calls[ 6 ] = { };   // getEvent, setCallback, stop, start, set3DAttributes, setWorldTransform
     static sound_hooks_t make_sound_hooks( c_world* self )
@@ -2531,6 +2533,12 @@ private:
             w.audio_init( );
             return w.m_audio.events.get_group( path, group );
         };
+        h.listener = []( void* u, const float* position, const float* velocity, const float* forward, const float* up ) {
+            c_world& w = *static_cast< c_world* >( u );
+            w.audio_init( );
+            w.m_audio.events.listener( position, velocity, forward, up );
+            w.m_audio_listener_set = true;
+        };
         h.group_event = []( void* u, std::uint32_t group, const char* name, std::uint32_t* ev ) {
             c_world& w = *static_cast< c_world* >( u );
             ++w.m_sound_calls[ 0 ];
@@ -2573,11 +2581,28 @@ public:
     {
         if ( !m_audio_ready )
             return;
-        float f[ 3 ] = { m_target[ 0 ] - m_eye[ 0 ], m_target[ 1 ] - m_eye[ 1 ], m_target[ 2 ] - m_eye[ 2 ] };
-        const float n = std::sqrt( f[ 0 ] * f[ 0 ] + f[ 1 ] * f[ 1 ] + f[ 2 ] * f[ 2 ] );
-        if ( n > 1e-6f ) { f[ 0 ] /= n; f[ 1 ] /= n; f[ 2 ] /= n; }
-        const float up[ 3 ] = { 0.0f, 0.0f, 1.0f };
-        m_audio.events.listener( m_eye, nullptr, f, up );
+        // In a race the Viewports tick 0x4AB0A0 sets the listener from the viewport camera (race_drive_viewports). Outside
+        // one nothing retail sets it here: ours, the drawn camera stands in (the front end's sounds are 2D).
+        if ( !m_audio_listener_set )
+        {
+            float f[ 3 ] = { m_target[ 0 ] - m_eye[ 0 ], m_target[ 1 ] - m_eye[ 1 ], m_target[ 2 ] - m_eye[ 2 ] };
+            const float n = std::sqrt( f[ 0 ] * f[ 0 ] + f[ 1 ] * f[ 1 ] + f[ 2 ] * f[ 2 ] );
+            if ( n > 1e-6f ) { f[ 0 ] /= n; f[ 1 ] /= n; f[ 2 ] /= n; }
+            const float up[ 3 ] = { 0.0f, 0.0f, 1.0f };
+            m_audio.events.listener( m_eye, nullptr, f, up );
+        }
+        m_audio_listener_set = false;
+        // Ours (--verbose): the audio state every 5 s.
+        m_audio_log += dt;
+        if ( m_audio_log >= 5.0f )
+        {
+            m_audio_log = 0.0f;
+            const auto& l = m_audio.events.listener( );
+            LOG_VERBOSE( "audio: listener %.1f %.1f %.1f fwd %.2f %.2f %.2f, %d events playing, music voice %u gain %.3f (channel %.3f x category %.3f)",
+                         l.pos[ 0 ], l.pos[ 1 ], l.pos[ 2 ], l.forward[ 0 ], l.forward[ 1 ], l.forward[ 2 ], m_audio.events.playing_count( ),
+                         m_audio.music_voice, m_audio.music_channel * m_audio.events.category_gain( "music" ), m_audio.music_channel,
+                         m_audio.events.category_gain( "music" ) );
+        }
         if ( m_action )
             m_action->music_state( m_audio.music_voice != 0, m_audio.music_volume );
         m_audio.update( dt );

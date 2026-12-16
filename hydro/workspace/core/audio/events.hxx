@@ -140,7 +140,7 @@ namespace audio
             const std::uint32_t i = ( ph & 0xFF ) - 1;
             if ( !e || i >= e->params.size( ) ) return;
             const fev_param_t& d = e->tpl->ev->params[ i ];
-            if ( ( d.flags & 0x30 ) != 0 ) return;   // automatic ((distance) / angles)
+            if ( automatic( d ) != 0 ) return;   // automatic ((distance) / angles)
             float v = d.max != d.min ? ( x - d.min ) / ( d.max - d.min ) : 0.0f;
             v = std::fmin( std::fmax( v, 0.0f ), 1.0f );
             param_t& p = e->params[ i ];
@@ -778,7 +778,7 @@ namespace audio
                 const fev_param_t& d = ev.params[ i ];
                 param_t& p = e.params[ i ];
                 p.prev = p.value;
-                if ( ( d.flags & 0x30 ) == 0x10 )   // (distance)
+                if ( automatic( d ) == 0x10 )   // (distance)
                 {
                     if ( m_listener_moved || e.moved )
                     {
@@ -789,7 +789,7 @@ namespace audio
                     }
                     continue;
                 }
-                if ( ( d.flags & 0x30 ) != 0 ) continue;   // listener / event angle: not used by the data's envelopes
+                if ( automatic( d ) != 0 ) continue;   // listener / event angle: not used by the data's envelopes
                 if ( p.seeking )
                 {
                     const float step = dt * 0.001f * d.seek_speed;
@@ -807,6 +807,16 @@ namespace audio
                     }
                 }
             }
+        }
+
+        // The automatic parameters (sub_10036410, at load): the NAME decides, the file's flags never carry it -
+        // "(distance)" -> 0x10, "(listener angle)" -> 0x20, "(event angle)" -> 0x30.
+        static std::uint32_t automatic( const fev_param_t& d )
+        {
+            if ( d.name == "(distance)" ) return 0x10;
+            if ( d.name == "(listener angle)" ) return 0x20;
+            if ( d.name == "(event angle)" ) return 0x30;
+            return 0;
         }
 
         static bool in_region( const fev_sound_t& rec, float v )

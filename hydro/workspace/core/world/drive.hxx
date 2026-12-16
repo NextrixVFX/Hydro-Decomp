@@ -1775,7 +1775,16 @@ inline void race_drive_viewports( race_session_t& s )
     };
     hooks.lens_water = [ &s ]( float x ) { lens_water_set_push( s.lens, x ); };   // g 0x759048 vt+0x2C = slot 11 0x513620
     hooks.local = []( const void* boat, std::uint8_t local ) { const_cast< std::uint8_t* >( static_cast< const std::uint8_t* >( boat ) )[ 0x467 ] = local; };
-    hooks.listener = [ &s ] { race_unwired( s, "the FMOD listener + the ActiveCameraTrigger's position (0x534830 / 0x534C00) (not wired)" ); };
+    // set3DListenerAttributes( 0, vp +0x188, +0x48, +0x168, +0x178 ): the viewport camera (copied at vp +0x28) at +0x160
+    // (position), +0x20 (velocity), +0x140 (forward), +0x150 (up). The ActiveCameraTrigger half is not wired (logged).
+    hooks.listener = [ &s ] {
+        if ( s.world.sound && s.world.sound->listener )
+        {
+            const float* c = reinterpret_cast< const float* >( s.viewport_camera );
+            s.world.sound->listener( s.world.sound->user, c + 0x160 / 4, c + 0x20 / 4, c + 0x140 / 4, c + 0x150 / 4 );
+        }
+        race_unwired( s, "the ActiveCameraTrigger's position (0x534830 / 0x534C00) (not wired)" );
+    };
     hooks.trigger = [ &s ]( bool ) { race_unwired( s, "the ActiveCameraTrigger's registration (the trigger manager, not wired)" ); };
     boat_viewport_t out;
     if ( !boat_manager_viewport_tick( s.manager.lists, out, hooks ) )
