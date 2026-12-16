@@ -189,6 +189,9 @@ int c_engine::run( const char* title )
         sscanf_s( size, "%dx%d", &window_w, &window_h );
     if ( !window.create( window_w, window_h, title, background ) )
         return 1;
+    // Ours: --fullscreen starts in borderless fullscreen (Alt+Enter / F11 toggle it at any time).
+    if ( c_engine::option( "fullscreen" ) != nullptr && !background )
+        window.set_fullscreen( true );
 
     c_device device{};
     if ( !device.create( ) )

@@ -138,6 +138,8 @@ bool c_swap::create( c_device& device, c_window& window )
         nullptr,
         &m_swap
     );
+    // Ours: DXGI's own Alt+Enter (exclusive fullscreen) off - the window toggles borderless fullscreen itself (c_window).
+    factory->MakeWindowAssociation( window.handle( ), DXGI_MWA_NO_ALT_ENTER );
     factory->Release( );
     if ( FAILED( result ) )
     {

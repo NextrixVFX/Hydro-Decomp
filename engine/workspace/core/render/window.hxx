@@ -29,6 +29,11 @@ public:
     bool minimized( ) const { return m_minimized; }
     // Ours (a test driver, --resize-at): the client to this size without taking the foreground; 0 x 0 minimizes.
     void script_size( int width, int height );
+    // Ours: borderless fullscreen on the window's monitor, at its native size and aspect (Alt+Enter / F11 toggle it,
+    // --fullscreen starts in it). Retail is a UWP app the shell sizes; the game's own camera (Hor+) and UI anchors
+    // take any aspect, so this is all a wide monitor needs.
+    void set_fullscreen( bool on );
+    bool fullscreen( ) const { return m_fullscreen; }
 
 #if HYDRO_HOST_WINDOWS
     HWND handle( ) const { return m_hwnd; }
@@ -40,7 +45,10 @@ private:
     LRESULT on_message( HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam );
 
     HWND m_hwnd{};
+    WINDOWPLACEMENT m_placement{ sizeof( WINDOWPLACEMENT ) };
+    LONG_PTR m_style{};
 #endif
+    bool m_fullscreen{};
     int  m_width{};
     int  m_height{};
     bool m_open{};
@@ -218,6 +226,36 @@ void c_window::script_size( int width, int height )
 #endif
 }
 
+// Borderless fullscreen: the style without its frame over the monitor's whole rectangle; back, the saved style and
+// placement. WM_SIZE follows either way, and the frame loop resizes the swap chain from it.
+void c_window::set_fullscreen( bool on )
+{
+#if HYDRO_HOST_WINDOWS
+    if ( !m_hwnd || on == m_fullscreen )
+        return;
+    if ( on )
+    {
+        MONITORINFO monitor{ sizeof( MONITORINFO ) };
+        if ( !GetWindowPlacement( m_hwnd, &m_placement ) || !GetMonitorInfoW( MonitorFromWindow( m_hwnd, MONITOR_DEFAULTTONEAREST ), &monitor ) )
+            return;
+        m_style = GetWindowLongPtrW( m_hwnd, GWL_STYLE );
+        SetWindowLongPtrW( m_hwnd, GWL_STYLE, ( m_style & ~static_cast< LONG_PTR >( WS_OVERLAPPEDWINDOW ) ) | WS_POPUP );
+        const RECT& r = monitor.rcMonitor;
+        SetWindowPos( m_hwnd, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW );
+    }
+    else
+    {
+        SetWindowLongPtrW( m_hwnd, GWL_STYLE, m_style );
+        SetWindowPlacement( m_hwnd, &m_placement );
+        SetWindowPos( m_hwnd, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_FRAMECHANGED | SWP_SHOWWINDOW );
+    }
+    m_fullscreen = on;
+    LOG_INFO( "window: %s", on ? "borderless fullscreen" : "windowed" );
+#else
+    ( void )on;
+#endif
+}
+
 #if HYDRO_HOST_WINDOWS
 LRESULT CALLBACK c_window::procedure( HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam )
 {
@@ -246,6 +284,17 @@ LRESULT c_window::on_message( HWND hwnd, UINT message, WPARAM wparam, LPARAM lpa
 
     if ( message == WM_ERASEBKGND )
         return 1;
+
+    // Alt+Enter (a system key: bit 29 of lparam) and F11 toggle borderless fullscreen; the menu beep of an unhandled
+    // Alt+Enter is swallowed with it.
+    if ( ( message == WM_SYSKEYDOWN && wparam == VK_RETURN && ( lparam & ( 1 << 29 ) ) ) || ( message == WM_KEYDOWN && wparam == VK_F11 ) )
+    {
+        if ( !( lparam & ( 1 << 30 ) ) )   // not an auto-repeat
+            set_fullscreen( !m_fullscreen );
+        return 0;
+    }
+    if ( message == WM_SYSCHAR && wparam == VK_RETURN )
+        return 0;
 
     // Only noted: the frame loop applies it at the top of its next frame, so a border drag (the pump sits in the modal loop until it ends) resizes once, when it has settled.
     if ( message == WM_SIZE )

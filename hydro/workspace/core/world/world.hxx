@@ -1907,6 +1907,15 @@ public:
     void scene_frame( float dt )
     {
         c_engine::display( m_race.world.display_w, m_race.world.display_h );   // g 0x75907C vt+0x40 is live: a resize lands at the top of a frame
+        {
+            static std::int32_t said_w = 0, said_h = 0;   // ours: every size the display takes, once
+            if ( m_race.world.display_w != said_w || m_race.world.display_h != said_h )
+            {
+                said_w = m_race.world.display_w;
+                said_h = m_race.world.display_h;
+                LOG_INFO( "display: %dx%d (aspect %.3f)", said_w, said_h, said_h > 0 ? static_cast< float >( said_w ) / static_cast< float >( said_h ) : 0.0f );
+            }
+        }
         boxes_tick( dt );
         // A race from the menus: VuActionGameMode's LoadingScreen before LoadLevel (front.hxx action_start). Slot 4 alone: the level is not there yet.
         if ( m_action && m_action_level )

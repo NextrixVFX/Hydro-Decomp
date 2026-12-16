@@ -75,9 +75,14 @@ verified: network (6%), audio (22%) and save / settings (23%).
 - **Saves:** profile, records, ghosts and hidden packages, in a local file that matches retail's byte for byte.
 
 A few things here are ours, not retail's, and each is off or at retail's behaviour by default unless noted: extra
-video settings (frame rate limit, VSync, FOV, camera shake, zoom out), a resizable window, and a Benchmark button
+video settings (frame rate limit, VSync, FOV, camera shake, zoom out), a resizable window with borderless
+fullscreen (Alt+Enter or F11, or `--fullscreen`), and a Benchmark button
 on the Main Menu (it replaces retail's two store buttons) that runs AI boats through every level and logs the
 frame rate.
+
+**Widescreen and ultrawide** work as retail's own code does: the camera keeps its vertical field of view and
+widens horizontally (Hor+), and the HUD and menus are anchored to the screen edges, so 21:9 and wider show more
+of the scene with nothing stretched.
 
 ### Not there yet
 
@@ -161,7 +166,7 @@ hydro.exe --no-audio                        # no audio device (the audio runtime
 
 Every run writes `hydro.log` beside `hydro.exe`, however it is started; it can be read while the game runs.
 
-Other switches: `--unlock-all`, `--save-dir`, `--window-size`, `--frame-limit`, `--vsync`, `--fov`, `--language`,
+Other switches: `--fullscreen`, `--unlock-all`, `--save-dir`, `--window-size`, `--frame-limit`, `--vsync`, `--fov`, `--language`,
 `--freecam`, `--no-pfx`, `--no-rig`, `--autopilot`, `--input-script`, `--draw-stats`, `--spike-log`.
 
 ## The tools (kept outside this repository)
