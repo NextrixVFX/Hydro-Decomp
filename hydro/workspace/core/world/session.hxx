@@ -1118,8 +1118,18 @@ inline void race_session_dyn_prop_decision( void* user, float dt )
             else
                 race_unwired( s, "a dynamic prop's hit target is no session boat (its event map's OnCameraShake / OnRumble) - UNKNOWN, not run" );
         }
-        if ( !d.p->sfx.empty( ) )
-            race_unwired( s, "audio: a dynamic prop's hit Sfx (FMOD getEvent / set3DAttributes / intensity / start - platform)" );
+        if ( !d.p->sfx.empty( ) && s.world.sound )   // getEvent, set3DAttributes( transform +0x80 ), "intensity" = +0x178, start
+        {
+            const sound_hooks_t& h = *s.world.sound;
+            const transform_component_t* t = entity_transform( *d.entity );
+            std::uint32_t ev = 0, p = 0;
+            if ( t && h.get_event && h.get_event( h.user, d.p->sfx.c_str( ), 1u, &ev, nullptr ) == 0 )
+            {
+                if ( h.attributes ) h.attributes( h.user, ev, t->world + 12, nullptr, nullptr );
+                if ( h.get_parameter && h.get_parameter( h.user, ev, "intensity", &p ) == 0 && h.set_value ) h.set_value( h.user, p, d.hit.strength );
+                if ( h.start ) h.start( h.user, ev );
+            }
+        }
         d.hit.pending = 0;
         d.hit.target = nullptr;
     }
@@ -1225,8 +1235,10 @@ inline void race_session_explode( race_session_t& s, const float* m, const float
     }
     else if ( !pfx.empty( ) )
         race_unwired( s, std::string( who ) + "'s explosion pfx 0x52BCD0 with no VuPfx runtime / manager - UNKNOWN, not run" );
-    if ( !audio.empty( ) )
-        race_unwired( s, std::string( "audio: " ) + who + "'s explosion event (FMOD getEvent / set3DAttributes / start - platform)" );
+    // 0x547BB0's end: getEvent( the audio name ), set3DAttributes( the matrix's translation ), start.
+    if ( s.world.sound )
+        boat_one_shot( audio, m + 12, *s.world.sound );
+    ( void )who;
 }
 
 // The mine's Decision tick 0x438EA0 (world/mine.hxx mine_tick): the hide; the explosion part 0x547BB0 - its params
@@ -1686,8 +1698,8 @@ inline void race_session_breakable_tick( void* user, float dt )
                 }
             }
         }
-        if ( !b.p->sfx.empty( ) )
-            race_unwired( s, "audio: a breakable's Sfx (FMOD getEvent / set3DAttributes / start - platform)" );
+        if ( !b.p->sfx.empty( ) && s.world.sound && t )   // 0x434A20: getEvent, set3DAttributes( transform +0x80 ), start
+            boat_one_shot( b.p->sfx, t->world + 12, *s.world.sound );
         LOG_INFO( "race: breakable '%s' broke (sync %d)%s", b.entity->m_name.c_str( ), s.dynamics ? s.dynamics->syncs : -1, b.target ? " - by a boat" : "" );
     }
     b.request = 0;
@@ -2397,22 +2409,36 @@ inline void race_session_collision( void* user, float )
         race_unwired( s, "VuCollisionManager's tick 0x4AD970: a manifold body that is no session boat / level body - UNKNOWN, not run" );
         return;
     }
+    // FMOD through c_world's audio platform (world/sound.hxx): the impact group's getEvent, set3DAttributes,
+    // getParameter / setValue, start; the scrape group's the same plus stop; getGroup once per group.
+    static const auto snd = []( void* u ) -> const sound_hooks_t* { return static_cast< race_session_t* >( u )->world.sound; };
     collision_impact_hooks_t ik;
     ik.user = &s;
-    ik.get_event = []( void* u, const char*, std::uint32_t& ) {
-        race_unwired( *static_cast< race_session_t* >( u ), "audio: VuCollisionManager's impact sound (FMOD getEvent - platform) - no event made" );
-        return false;
+    ik.get_event = []( void* u, const char* name, std::uint32_t& event ) {
+        const sound_hooks_t* h = snd( u );
+        return h && h->group_event && h->group_event( h->user, static_cast< race_session_t* >( u )->collision.group_impact, name, &event ) == 0;
     };
+    ik.set_position = []( void* u, std::uint32_t e, const float* xyz ) { const sound_hooks_t* h = snd( u ); if ( h && h->attributes ) h->attributes( h->user, e, xyz, nullptr, nullptr ); };
+    ik.get_parameter = []( void* u, std::uint32_t e, const char* name, std::uint32_t& p ) { const sound_hooks_t* h = snd( u ); return h && h->get_parameter && h->get_parameter( h->user, e, name, &p ) == 0; };
+    ik.set_value = []( void* u, std::uint32_t p, float v ) { const sound_hooks_t* h = snd( u ); if ( h && h->set_value ) h->set_value( h->user, p, v ); };
+    ik.start = []( void* u, std::uint32_t e ) { const sound_hooks_t* h = snd( u ); if ( h && h->start ) h->start( h->user, e ); };
     collision_scrape_hooks_t sk;
     sk.user = &s;
-    sk.get_event = []( void* u, std::uint32_t, const char*, std::uint32_t& event ) {
-        race_unwired( *static_cast< race_session_t* >( u ), "audio: VuCollisionManager's scrape sound (FMOD getEvent - platform) - no event made" );
-        event = 0u;   // the hook writes the record's event word: no event
+    sk.get_event = []( void* u, std::uint32_t group, const char* name, std::uint32_t& event ) {
+        const sound_hooks_t* h = snd( u );
+        if ( h && h->group_event ) h->group_event( h->user, group, name, &event );
+        else event = 0u;
     };
+    sk.set_position = []( void* u, std::uint32_t e, const float* xyz ) { const sound_hooks_t* h = snd( u ); if ( h && h->attributes ) h->attributes( h->user, e, xyz, nullptr, nullptr ); };
+    sk.get_parameter = []( void* u, std::uint32_t e, const char* name, std::uint32_t& p ) { const sound_hooks_t* h = snd( u ); return h && h->get_parameter && h->get_parameter( h->user, e, name, &p ) == 0; };
+    sk.set_value = []( void* u, std::uint32_t p, float v ) { const sound_hooks_t* h = snd( u ); if ( h && h->set_value ) h->set_value( h->user, p, v ); };
+    sk.start = []( void* u, std::uint32_t e ) { const sound_hooks_t* h = snd( u ); if ( h && h->start ) h->start( h->user, e ); };
+    sk.stop = []( void* u, std::uint32_t e, bool immediate ) { const sound_hooks_t* h = snd( u ); if ( h && h->stop ) h->stop( h->user, e, immediate ); };
     collision_tick_hooks_t th;
     th.user = &s;
-    th.get_group = []( void* u, const char*, std::uint32_t& ) {
-        race_unwired( *static_cast< race_session_t* >( u ), "audio: VuCollisionManager's FMOD event groups (EventSystem::getGroup - platform) - none" );
+    th.get_group = []( void* u, const char* name, std::uint32_t& group ) {
+        const sound_hooks_t* h = snd( u );
+        if ( !h || !h->get_group || h->get_group( h->user, name, &group ) != 0 ) group = 0u;
     };
     s.collision_impacts += s.collision.impacts.count;
     const int unread = collision_manager_tick( s.collision, s.collision_tables, manifolds.data( ), static_cast< std::int32_t >( manifolds.size( ) ),
@@ -2762,8 +2788,9 @@ inline void race_session_slalom( race_session_t& s, entity_t& tree, const race_s
             return;
         slalom_hooks_t h;
         h.user = &s;
-        h.sound = []( void* u, const char* event, const float* ) {
-            race_unwired( *static_cast< race_session_t* >( u ), std::string( "audio: FMOD " ) + event + " (getEvent / set3DAttributes / start - platform)" );
+        h.sound = []( void* u, const char* event, const float* position ) {   // 0x48E910 / 0x48EA40: getEvent, set3DAttributes, start
+            race_session_t& rs = *static_cast< race_session_t* >( u );
+            if ( rs.world.sound ) boat_one_shot( event, position, *rs.world.sound );
         };
         h.broadcast = []( void* u, const char* name ) {
             race_session_t& rs = *static_cast< race_session_t* >( u );

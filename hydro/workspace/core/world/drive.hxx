@@ -262,6 +262,80 @@ inline race_session_boat_t& race_drive_boat( race_drive_t& r )
     return *r.session->boats[ r.index ];
 }
 
+// ---- the race's FMOD calls: c_world's audio platform (world/sound.hxx sound_hooks_t, core/audio) ----
+
+inline const sound_hooks_t* race_drive_sound( race_session_t& s )
+{
+    if ( !s.world.sound )
+        race_unwired( s, "audio: no audio platform - no event made" );
+    return s.world.sound;
+}
+
+// 0x41E060 / 0x41E100 / 0x41E1A0 / 0x41E240 on this boat (world/sound.hxx boat_one_shot): the name at boat `offset`.
+inline void race_drive_one_shot( race_drive_t& d, int offset )
+{
+    const sound_hooks_t* h = race_drive_sound( *d.session );
+    if ( !h ) return;
+    const auto& strings = race_drive_boat( d ).io.boat_strings;
+    const auto it = strings.find( offset );
+    boat_one_shot( it == strings.end( ) ? std::string( ) : it->second, reinterpret_cast< const float* >( d.d.transform + 0x80 ), *h );
+}
+
+// The same for hooks that carry the session: the drive whose boat is `boat`.
+inline void race_session_one_shot( race_session_t& s, const void* boat, int offset )
+{
+    for ( const auto& d : s.drives )
+        if ( d && d->d.boat == boat ) { race_drive_one_shot( *d, offset ); return; }
+    race_unwired( s, "audio: a boat sound for a boat with no drive record (UNKNOWN)" );
+}
+
+// The engine's / hull's FMOD side (boat state.hxx boat_engine_audio_hooks_t): release = setCallback( h, 0, 0 ) +
+// stop( h, false ); getEvent( mode 1 ) and on FMOD_OK setCallback( h, 0x50FBB0, the holder at image + slot );
+// parameter = getParameter and, on FMOD_OK, setValue.
+inline boat_engine_audio_hooks_t race_drive_fmod( race_drive_t& d )
+{
+    boat_engine_audio_hooks_t a;
+    a.user = &d;
+    a.release = []( void* u, std::uint32_t e ) {
+        const sound_hooks_t* h = race_drive_sound( *race_drive_of( u ).session );
+        if ( !h ) return;
+        if ( h->set_callback ) h->set_callback( h->user, e, 0u, nullptr );
+        if ( h->stop ) h->stop( h->user, e, false );
+    };
+    a.get_event = []( void* u, std::uint8_t* image, int slot, const std::string& name, std::uint32_t* e ) -> bool {
+        const sound_hooks_t* h = race_drive_sound( *race_drive_of( u ).session );
+        if ( !h || !h->get_event ) return false;
+        const void* holder = image ? image + slot : nullptr;
+        if ( h->get_event( h->user, name.c_str( ), 1u, e, holder ) != 0 ) return false;
+        if ( h->set_callback && holder ) h->set_callback( h->user, *e, g_sound_event_callback, holder );
+        return true;
+    };
+    a.start = []( void* u, std::uint32_t e ) {
+        const sound_hooks_t* h = race_drive_sound( *race_drive_of( u ).session );
+        if ( h && h->start ) h->start( h->user, e );
+    };
+    a.attributes = []( void* u, std::uint32_t e, const float* position, const float* velocity ) {
+        const sound_hooks_t* h = race_drive_sound( *race_drive_of( u ).session );
+        if ( h && h->attributes ) h->attributes( h->user, e, position, velocity, nullptr );
+    };
+    a.parameter = []( void* u, std::uint32_t e, const char* name, float value ) {
+        const sound_hooks_t* h = race_drive_sound( *race_drive_of( u ).session );
+        std::uint32_t p = 0;
+        if ( h && h->get_parameter && h->get_parameter( h->user, e, name, &p ) == 0 && h->set_value ) h->set_value( h->user, p, value );
+    };
+    return a;
+}
+
+// The boost sounds (0x41F9D0's "Global/UI_and_Menu/boost_xN" / "Global/UI_and_menu/low_boost_beep"): getEvent( mode 1 ),
+// start on FMOD_OK - no 3D attributes, no handle kept.
+inline void race_drive_ui_sound( race_session_t& s, const std::string& name )
+{
+    const sound_hooks_t* h = race_drive_sound( s );
+    std::uint32_t ev = 0;
+    if ( h && h->get_event && h->get_event( h->user, name.c_str( ), 1u, &ev, nullptr ) == 0 && h->start )
+        h->start( h->user, ev );
+}
+
 // The dynamics world's ray test (g_vudynamicsimpl vt+0x6C's collision world vt+0x18): the boat agent's
 // boat_ray_hits (boat/rays.hxx, engine collision/raytest.hxx) on the race's collision world; a hit object's
 // image is its VuRigidBody (the solver_rigid_t starts it). A ray that reached a path not recreated (rw.unknown:
@@ -449,7 +523,7 @@ inline void race_drive_driver( void* user, float dt )
         h.avoid.ray = race_drive_ray;
         h.avoid.aabb = race_drive_aabb;
         h.controls.user = &r;
-        h.controls.misfire = []( void* u ) { race_unwired( *race_drive_of( u ).session, "audio: the BoostMisfire sound 0x41E060 (FMOD - platform)" ); };
+        h.controls.misfire = []( void* u ) { race_drive_one_shot( race_drive_of( u ), 0x1A4 ); };   // 0x41E060
         // The voice-over manager g 0x758FEC vt+0x1C (boat, line): world/voice.hxx's say-now on this boat.
         h.controls.voice = []( void* u, const char* line ) { race_session_vo_say( *race_drive_of( u ).session, race_drive_of( u ).d.boat, line, false ); };
         fleet_driver_tick( *s.track, s.pilots[ static_cast< std::size_t >( r.pilot ) ], t, transforms.data( ), dt, h );
@@ -472,7 +546,7 @@ inline void race_drive_driver( void* user, float dt )
         h.ai.avoid.ray = race_drive_ray;
         h.ai.avoid.aabb = race_drive_aabb;
         h.ai.controls.user = &r;
-        h.ai.controls.misfire = []( void* u ) { race_unwired( *race_drive_of( u ).session, "audio: the BoostMisfire sound 0x41E060 (FMOD - platform)" ); };
+        h.ai.controls.misfire = []( void* u ) { race_drive_one_shot( race_drive_of( u ), 0x1A4 ); };   // 0x41E060
         h.ai.controls.voice = []( void* u, const char* line ) { race_session_vo_say( *race_drive_of( u ).session, race_drive_of( u ).d.boat, line, false ); };
         // The boat's DB "AudioLines" (0x41D500 - the asset system, not wired): the count is answered -1 (the not-a-list
         // answer, so no line is picked) and logged UNKNOWN.
@@ -765,7 +839,7 @@ inline void race_drive_setup( race_session_t& s, const value_t* constant_db, std
         hd.hooks.axis = []( void* u, std::int32_t pad, const char* name ) -> float { return race_drive_axis( *static_cast< const race_session_t* >( u ), pad, name ); };
         hd.hooks.held = []( void* u, std::int32_t pad, const char* name ) -> std::uint8_t { return race_drive_held( *static_cast< const race_session_t* >( u ), pad, name ); };
         hd.hooks.pressed = []( void* u, std::int32_t pad, const char* name ) -> std::uint8_t { return race_drive_pressed( *static_cast< const race_session_t* >( u ), pad, name ); };
-        hd.hooks.misfire = []( void* u ) { race_unwired( *static_cast< race_session_t* >( u ), "audio: the BoostMisfire sound 0x41E060 (FMOD - platform)" ); };
+        hd.hooks.misfire = []( void* u ) { race_session_t& x = *static_cast< race_session_t* >( u ); if ( x.manager.lists.humans.boats.size( ) == 1 ) race_session_one_shot( x, x.manager.lists.humans.boats[ 0 ], 0x1A4 ); else race_unwired( x, "audio: BoostMisfire 0x41E060 from a human decision with more than one human (which boat: UNKNOWN)" ); };
         hd.hooks.rumble = []( void* u, float low, float high ) { race_session_t& rs = *static_cast< race_session_t* >( u ); if ( rs.input ) rs.input->device.rumble( 0, low, high ); };   // pad vt+0x18( 0 ), the controller's vt+0
         // vt+0x1C (boat, line) from the human's decision: these hooks carry the session, not the boat - the human list's
         // only entry is the boat (a second human: UNKNOWN, logged).
@@ -776,9 +850,9 @@ inline void race_drive_setup( race_session_t& s, const value_t* constant_db, std
             else
                 race_session_vo_say( x, x.manager.lists.humans.boats[ 0 ], line, false );
         };
-        hd.hooks.jump_refused = []( void* u ) { race_unwired( *static_cast< race_session_t* >( u ), "audio: the jump-refused sound 0x41E1A0 (FMOD - platform)" ); };
-        hd.hooks.jump_sound = []( void* u ) { race_unwired( *static_cast< race_session_t* >( u ), "audio: the jump sound 0x41E100 (FMOD - platform)" ); };
-        hd.hooks.menu_change = []( void* u ) { race_unwired( *static_cast< race_session_t* >( u ), "audio: menu_change (FMOD - platform)" ); };
+        hd.hooks.jump_refused = []( void* u ) { race_session_t& x = *static_cast< race_session_t* >( u ); if ( x.manager.lists.humans.boats.size( ) == 1 ) race_session_one_shot( x, x.manager.lists.humans.boats[ 0 ], 0x1D4 ); else race_unwired( x, "audio: jump refused 0x41E1A0 with more than one human (UNKNOWN)" ); };
+        hd.hooks.jump_sound = []( void* u ) { race_session_t& x = *static_cast< race_session_t* >( u ); if ( x.manager.lists.humans.boats.size( ) == 1 ) race_session_one_shot( x, x.manager.lists.humans.boats[ 0 ], 0x1BC ); else race_unwired( x, "audio: jump 0x41E100 with more than one human (UNKNOWN)" ); };
+        hd.hooks.menu_change = []( void* u ) { race_drive_ui_sound( *static_cast< race_session_t* >( u ), "Global/UI_and_Menu/menu_change" ); };   // the FMOD event 0x746D4C: getEvent + start
         // The camera's environment (0x409900's outside reads).
         r->camera_env.driver_34 = d.slots.slot[ 1 ];
         r->camera_env.vertical_fov = race_drive_fov_value( s.vertical_fov );
@@ -820,7 +894,7 @@ inline void race_drive_setup( race_session_t& s, const value_t* constant_db, std
         boat_decision_hooks_t& h = r->hooks;
         h.user = r.get( );
         h.wake_lookup = race_drive_wake;
-        h.jump_sound = []( void* u ) { race_unwired( *race_drive_of( u ).session, "audio: the jump sound 0x41E100 (FMOD - platform)" ); };
+        h.jump_sound = []( void* u ) { race_drive_one_shot( race_drive_of( u ), 0x1BC ); };   // 0x41E100
         h.driver_tick = race_drive_driver;
         h.animation_tick = []( void* u, float dt ) { race_drive_animation( race_drive_of( u ), dt ); };
         h.camera_tick = race_drive_camera;
@@ -851,18 +925,7 @@ inline void race_drive_setup( race_session_t& s, const value_t* constant_db, std
         };
         // 0x41E240: an FMOD one-shot at the boat (g 0x759010 EventSystem getEvent on the name at +0x1EC, set3DAttributes at the
         // transform's +0x80, start, release - imports 0x64C348 / 0x64C358 / 0x64C354): the audio platform layer, a hook.
-        h.boat_41E240 = []( void* u ) {
-            race_drive_t& d = race_drive_of( u );
-            const auto it = race_drive_boat( d ).io.boat_strings.find( 0x1EC );
-            boat_event_hooks_t eh;
-            eh.user = d.session;
-            eh.get = []( void* v, const std::string&, std::uint32_t& ) {
-                race_unwired( *static_cast< race_session_t* >( v ), "audio: the boat's destroyed event 0x41E240 (FMOD getEvent - platform) - no event made" );
-                return false;
-            };
-            boat_destroyed_event( it == race_drive_boat( d ).io.boat_strings.end( ) ? std::string( ) : it->second,
-                                  reinterpret_cast< const float* >( d.d.transform + 0x80 ), eh );
-        };
+        h.boat_41E240 = []( void* u ) { race_drive_one_shot( race_drive_of( u ), 0x1EC ); };   // 0x41E240 (world/sound.hxx boat_one_shot)
         h.piece_follow = []( void* u ) {
             race_drive_t& d = race_drive_of( u );
             race_session_boat_t& rb = race_drive_boat( d );
@@ -883,15 +946,11 @@ inline void race_drive_setup( race_session_t& s, const value_t* constant_db, std
             boat_piece_remove( race_drive_boat( d ).debris.pieces[ static_cast< std::size_t >( k ) ]->image.data( ), race_piece_launch_hooks( d ).remove );
         };
         h.boost.user = r.get( );
-        h.boost.sound = []( void* u, const std::string& ) { race_unwired( *race_drive_of( u ).session, "audio: the boost sounds (FMOD - platform)" ); };
+        h.boost.sound = []( void* u, const std::string& name ) { race_drive_ui_sound( *race_drive_of( u ).session, name ); };
         // g 0x758FEC vt+0x1C (boat, "BoostLow" / "Drafting") is the voice-over manager's say-now (world/voice.hxx).
         h.boost.stats = []( void* u, const char* line ) { race_session_vo_say( *race_drive_of( u ).session, race_drive_of( u ).d.boat, line, false ); };
         h.hull.user = r.get( );
-        h.hull.fmod.user = r.get( );
-        h.hull.fmod.get_event = []( void* u, int, const std::string&, std::uint32_t* ) {
-            race_unwired( *race_drive_of( u ).session, "audio: FMOD getEvent (platform) - no event made" );
-            return false;
-        };
+        h.hull.fmod = race_drive_fmod( *r );
         // The hull's splash (boat effects.hxx boat_hull_splash): createEffect 0x52BCD0 on the world's VuPfxManager
         // (world/pfxmgr.hxx pfx_manager_create - the water agent's), the runtime's ops.
         h.hull.splash = []( void* u, const std::string& name ) {
@@ -1669,10 +1728,22 @@ inline void race_drive_build( race_session_t& s, std::size_t boat, float dt )
         }
     }
     boat_build_audio_hooks_t h;
-    h.user = &s;
-    h.slot = []( void* u, std::uint8_t*, const std::string& ) {
-        race_unwired( *static_cast< race_session_t* >( u ), "audio: the Build tick's event slot 0x50FBF0 (FMOD - platform) - no event made" );
-        return false;
+    h.user = &r;
+    // 0x50FBF0 on the boat's slot +0x488 (the event lands at +0x48C), FMOD's start / setCallback( h, 0, 0 ) / stop.
+    h.slot = []( void* u, std::uint8_t* boat, const std::string& name ) {
+        return boat_audio_event_create( boat, 0x488, name, race_drive_fmod( race_drive_of( u ) ) );
+    };
+    h.start = []( void* u, std::uint32_t e ) {
+        const sound_hooks_t* x = race_drive_sound( *race_drive_of( u ).session );
+        if ( x && x->start ) x->start( x->user, e );
+    };
+    h.callback = []( void* u, std::uint32_t e ) {
+        const sound_hooks_t* x = race_drive_sound( *race_drive_of( u ).session );
+        if ( x && x->set_callback ) x->set_callback( x->user, e, 0u, nullptr );
+    };
+    h.release = []( void* u, std::uint32_t e ) {
+        const sound_hooks_t* x = race_drive_sound( *race_drive_of( u ).session );
+        if ( x && x->stop ) x->stop( x->user, e, false );
     };
     const auto it = race_drive_boat( r ).io.boat_strings.find( 0x204 );
     const std::string name = it == race_drive_boat( r ).io.boat_strings.end( ) ? std::string( ) : it->second;

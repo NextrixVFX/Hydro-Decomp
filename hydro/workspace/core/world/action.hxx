@@ -176,6 +176,8 @@ public:
 
     // The event map's two handlers.
     void music_level( float v ) { m_hooks.music_volume = v; m_hooks.music_channel = v > 0.0f; }
+    // g_vugameutil's +0x44 (the music channel) and +0x48 (its level) as End's tick reads them (ours: the state, mirrored).
+    void music_state( bool channel, float volume ) { m_hooks.music_channel = channel; m_hooks.music_volume = volume; }
     void on_end_action_game( ) { m_next = "FrontEnd"; }       // 0x4B9B70
     void on_restart_action_game( ) { m_next = "Action"; }     // 0x4B9B90
 

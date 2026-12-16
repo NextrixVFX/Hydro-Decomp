@@ -65,6 +65,30 @@ namespace audio
             return 0;
         }
 
+        // EventSystem::getGroup 0x64C33C (a group path, e.g. "Global/Collisions/Collisions_Player"): a handle whose
+        // EventGroup::getEvent (vt+0x20) takes names inside it. FMOD_ERR_EVENT_NOTFOUND when no event lies under it.
+        int get_group( const char* path, std::uint32_t* out )
+        {
+            if ( out ) *out = 0;
+            const std::string g = path ? path : "";
+            const std::size_t slash = g.find( '/' );
+            if ( slash == std::string::npos ) return 74;
+            project( g.substr( 0, slash ) );
+            const std::string prefix = g + "/";
+            auto it = m_by_path.lower_bound( prefix );
+            if ( it == m_by_path.end( ) || it->first.compare( 0, prefix.size( ), prefix ) != 0 ) return 74;
+            m_groups.push_back( g );
+            if ( out ) *out = static_cast< std::uint32_t >( m_groups.size( ) );
+            return 0;
+        }
+
+        int group_event( std::uint32_t group, const char* name, std::uint32_t* out )
+        {
+            if ( out ) *out = 0;
+            if ( group == 0 || group > m_groups.size( ) ) return 74;
+            return get_event( ( m_groups[ group - 1 ] + "/" + ( name ? name : "" ) ).c_str( ), out );
+        }
+
         void set_callback( std::uint32_t h, std::uint32_t callback, std::uintptr_t userdata )
         {
             if ( instance_t* e = inst( h ) ) { e->callback = callback; e->userdata = userdata; }
@@ -198,6 +222,7 @@ namespace audio
             float delay = 0.0f;               // trigger delay left (ms); the voice is paused until it runs out
             bool delay_fresh = false;         // flag 0x800: the first frame is not counted
             int entry = 0;
+            int channels = 1;
         };
 
         struct es_t                            // EventSound (SPEC Q2)
@@ -715,6 +740,7 @@ namespace audio
             const int tdmin = dd ? dd_u16( dd, dd_tdmin ) : 0, tdmax = dd ? dd_u16( dd, dd_tdmax ) : 0;
             c.delay = static_cast< float >( tdmin == tdmax ? tdmin : tdmin + ( tdmax > tdmin ? R( ) % ( tdmax - tdmin ) : 0 ) );
             c.delay_fresh = true;
+            c.channels = p.banks[ en.bank ]->waves[ en.index ]->channels;
             c.voice = mixer ? mixer->play( p.banks[ en.bank ]->waves[ en.index ], loop, true ) : 0;
             int entry = idx;
             fire( e, k_cb_sounddef_start, d.name.c_str( ), &entry );
@@ -941,17 +967,22 @@ namespace audio
                             const float ref = rec.autopitch_ref == 0.0f ? 1e-8f : rec.autopitch_ref;
                             freq = std::fmax( freq * ( ( pv / ref ) * ( 1.0f - rec.autopitch_zero ) + rec.autopitch_zero ), 0.0f );
                         }
-                        float gl = vol, gr = vol;
-                        if ( ev.mode & 0x10 )   // FMOD_3D: fmodex rolloff and panning
+                        // fmodex (fmodex.hxx): the 3D distance volume blended by the pan level, the whole clamped to 1
+                        // (sub_100A4C70), then the speaker matrix (3D: sub_100A19E0; 2D at pan 0: sub_100A5610).
+                        float m[ 4 ];
+                        float total = vol;
+                        if ( ev.mode & 0x10 )
                         {
                             const float p[ 3 ] = { e.pos[ 0 ] + c.offset[ 0 ], e.pos[ 1 ] + c.offset[ 1 ], e.pos[ 2 ] + c.offset[ 2 ] };
-                            fmodex_3d( m_listener, ev.mode, ev.min_distance, ev.max_distance, ev.pan_level_3d, p, gl, gr );
-                            gl *= vol;
-                            gr *= vol;
+                            const float pl = ev.pan_level_3d;
+                            total *= fmodex_distance_volume( m_listener, ev.mode, ev.min_distance, ev.max_distance, p ) * pl + ( 1.0f - pl );
+                            fmodex_levels_3d( m_listener, ev.mode, pl, ev.spread, p, c.channels, m );
                         }
                         else
-                            fmodex_2d( gl, gr );
-                        mixer->set( c.voice, gl, gr, freq * group_pitch );
+                            fmodex_levels_2d( c.channels, m );
+                        total = std::fmin( std::fmax( total, -1.0f ), 1.0f );
+                        for ( float& k : m ) k *= total;
+                        mixer->set( c.voice, m, freq * group_pitch );
                         mixer->pause( c.voice, paused || c.delay > 0.0f );
                     }
                 }
@@ -966,6 +997,7 @@ namespace audio
         std::vector< template_t > m_templates;
         std::map< std::string, int > m_by_path;
         std::set< std::string > m_missing;
+        std::vector< std::string > m_groups;
         category_t m_master;
         fmodex_listener_t m_listener;
         bool m_listener_moved = true;

@@ -95,7 +95,8 @@ inline void c_world::settings_start( )
         c_engine::flip_interval( v );
     };
     m_settings_platform.m_broadcast = [ this ]( std::uint32_t, const ui_params_t& ) { water_fidelity( ); };   // "OnWaterSettingsChanged": 0x5DB3F0's rebuild is the renderer's
-    m_settings_hooks.category = []( const char*, float ) {};
+    // FMOD getCategory( name ) and, on success, vt+0x20 setVolume (the effect / music volumes).
+    m_settings_hooks.category = [ this ]( const char* name, float v ) { audio_init( ); m_audio.events.category_volume( name, v ); };
     m_settings_hooks.flip_interval = m_settings_platform.m_flip;
     m_settings_hooks.has_accelerometer = m_settings_platform.m_sys_54;
     m_settings_hooks.has_tilt = m_settings_platform.m_sys_58;

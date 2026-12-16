@@ -2520,6 +2520,22 @@ private:
             ++w.m_sound_calls[ 4 ];
             w.m_audio.events.attributes( ev, position, velocity );
         };
+        h.get_parameter = []( void* u, std::uint32_t ev, const char* name, std::uint32_t* parameter ) {
+            return static_cast< c_world* >( u )->m_audio.events.get_parameter( ev, name, parameter );
+        };
+        h.set_value = []( void* u, std::uint32_t parameter, float value ) {
+            static_cast< c_world* >( u )->m_audio.events.set_value( parameter, value );
+        };
+        h.get_group = []( void* u, const char* path, std::uint32_t* group ) {
+            c_world& w = *static_cast< c_world* >( u );
+            w.audio_init( );
+            return w.m_audio.events.get_group( path, group );
+        };
+        h.group_event = []( void* u, std::uint32_t group, const char* name, std::uint32_t* ev ) {
+            c_world& w = *static_cast< c_world* >( u );
+            ++w.m_sound_calls[ 0 ];
+            return w.m_audio.events.group_event( group, name, ev );
+        };
         return h;
     }
     // MSVCR110's rand (the CRT's published LCG, see m_crt_rand): the game's and fmod_event's draws share it.
@@ -2562,6 +2578,8 @@ public:
         if ( n > 1e-6f ) { f[ 0 ] /= n; f[ 1 ] /= n; f[ 2 ] /= n; }
         const float up[ 3 ] = { 0.0f, 0.0f, 1.0f };
         m_audio.events.listener( m_eye, nullptr, f, up );
+        if ( m_action )
+            m_action->music_state( m_audio.music_voice != 0, m_audio.music_volume );
         m_audio.update( dt );
     }
 private:

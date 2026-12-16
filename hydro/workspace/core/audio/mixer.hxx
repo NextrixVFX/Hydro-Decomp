@@ -5,8 +5,8 @@
 // their pitch; this file only plays them.
 //
 // Resampling is linear interpolation, FMOD Ex's default (FMOD_DSP_RESAMPLER_LINEAR in FMOD_ADVANCEDSETTINGS).
-// SUBSTITUTION (flagged): gain changes ramp linearly across one device block instead of FMOD Ex's own volume ramp
-// (not reversed); it only removes the zipper click of a step change. Output is clamped to [-1, 1], as FMOD's float
+// Levels are FMOD Ex's 2 x 2 speaker matrix (fmodex.hxx); every change ramps linearly over 64 output samples
+// (sub_1005CFB0: delta = (target - current) / 64), a new voice from 0. Output is clamped to [-1, 1], as FMOD's float
 // mix is when converted to the device format.
 
 #include <workspace/core/audio/bank.hxx>
@@ -34,12 +34,13 @@ namespace audio
         std::shared_ptr< celt_stream_t > stream;
         double pos = 0.0;            // frames into the wave
         float pitch = 1.0f;          // frequency ratio (1 = the wave's own rate)
-        float left = 0.0f, right = 0.0f;
-        float cur_left = 0.0f, cur_right = 0.0f;
+        float target[ 4 ] = { };     // L <- in0, L <- in1, R <- in0, R <- in1
+        float level[ 4 ] = { };      // the ramped levels the mix uses
+        float delta[ 4 ] = { };
+        int ramp = 0;                // samples of ramp left
         bool loop = false;
         bool paused = false;
         bool ended = false;          // a oneshot ran out (the owner reads it, then stops the voice)
-        bool fresh = true;           // starts at its gains without a ramp
         float hist[ 2 ] = { }, hist_next[ 2 ] = { };   // a stream's interpolation window
     };
 
@@ -90,13 +91,21 @@ namespace audio
             return m_voices.back( ).id;
         }
 
-        void set( std::uint32_t id, float left, float right, float pitch )
+        // The speaker matrix (fmodex.hxx) and the frequency ratio. A level change starts a 64-sample ramp.
+        void set( std::uint32_t id, const float* m, float pitch )
         {
             std::lock_guard< std::mutex > lock( m_mutex );
             if ( voice_t* v = find( id ) )
             {
-                v->left = left;
-                v->right = right;
+                float moved = 0.0f;
+                for ( int k = 0; k < 4; ++k )
+                {
+                    v->target[ k ] = m[ k ];
+                    v->delta[ k ] = ( m[ k ] - v->level[ k ] ) * 0.015625f;
+                    moved += std::fabs( v->delta[ k ] );
+                }
+                if ( moved >= 1e-6f )
+                    v->ramp = 64;
                 v->pitch = pitch;
             }
         }
@@ -141,36 +150,26 @@ namespace audio
             {
                 if ( v.paused || v.ended )
                     continue;
-                if ( v.fresh )
-                {
-                    v.cur_left = v.left;
-                    v.cur_right = v.right;
-                    v.fresh = false;
-                }
-                const float dl = ( v.left - v.cur_left ) / static_cast< float >( frames );
-                const float dr = ( v.right - v.cur_right ) / static_cast< float >( frames );
                 if ( v.stream )
-                    mix_stream( v, out, frames, rate, dl, dr );
+                    mix_stream( v, out, frames, rate );
                 else if ( v.wave && v.wave->frames > 0 )
-                    mix_wave( v, out, frames, rate, dl, dr );
-                v.cur_left = v.left;
-                v.cur_right = v.right;
+                    mix_wave( v, out, frames, rate );
             }
             for ( unsigned i = 0; i < 2 * frames; ++i )
                 out[ i ] = std::clamp( out[ i ], -1.0f, 1.0f );
         }
 
     private:
-        void mix_wave( voice_t& v, float* out, unsigned frames, unsigned rate, float dl, float dr )
+        void mix_wave( voice_t& v, float* out, unsigned frames, unsigned rate )
         {
             const wave_t& w = *v.wave;
             const double step = static_cast< double >( w.rate ) * v.pitch / rate;
             const int ch = w.channels;
             const int loop_start = std::clamp( w.loop_start, 0, w.frames - 1 );
             const int loop_end = std::clamp( w.loop_end, loop_start, w.frames - 1 );
-            float gl = v.cur_left, gr = v.cur_right;
-            for ( unsigned i = 0; i < frames; ++i, gl += dl, gr += dr )
+            for ( unsigned i = 0; i < frames; ++i )
             {
+                step_ramp( v );
                 const int i0 = static_cast< int >( v.pos );
                 if ( !v.loop && i0 >= w.frames )
                 {
@@ -186,9 +185,9 @@ namespace audio
                 const std::int16_t* a = w.pcm.data( ) + static_cast< std::size_t >( i0 ) * ch;
                 const std::int16_t* b = w.pcm.data( ) + static_cast< std::size_t >( i1 ) * ch;
                 const float l = ( a[ 0 ] + ( b[ 0 ] - a[ 0 ] ) * t ) * ( 1.0f / 32768.0f );
-                const float r = ch > 1 ? ( a[ 1 ] + ( b[ 1 ] - a[ 1 ] ) * t ) * ( 1.0f / 32768.0f ) : l;
-                out[ 2 * i ] += l * gl;
-                out[ 2 * i + 1 ] += r * gr;
+                const float r = ch > 1 ? ( a[ 1 ] + ( b[ 1 ] - a[ 1 ] ) * t ) * ( 1.0f / 32768.0f ) : 0.0f;
+                out[ 2 * i ] += l * v.level[ 0 ] + r * v.level[ 1 ];
+                out[ 2 * i + 1 ] += l * v.level[ 2 ] + r * v.level[ 3 ];
                 v.pos += step;
                 if ( v.loop && v.pos >= loop_end + 1 )
                     v.pos = loop_start + std::fmod( v.pos - ( loop_end + 1 ), static_cast< double >( loop_end + 1 - loop_start ) );
@@ -196,13 +195,13 @@ namespace audio
         }
 
         // A CELT stream at 44100 Hz: decoded on demand into a 2-frame history window, resampled to the device.
-        void mix_stream( voice_t& v, float* out, unsigned frames, unsigned rate, float dl, float dr )
+        void mix_stream( voice_t& v, float* out, unsigned frames, unsigned rate )
         {
             celt_stream_t& s = *v.stream;
             const double step = 44100.0 * v.pitch / rate;
-            float gl = v.cur_left, gr = v.cur_right;
-            for ( unsigned i = 0; i < frames; ++i, gl += dl, gr += dr )
+            for ( unsigned i = 0; i < frames; ++i )
             {
+                step_ramp( v );
                 while ( v.pos >= 1.0 )
                 {
                     v.hist[ 0 ] = v.hist_next[ 0 ];
@@ -215,10 +214,19 @@ namespace audio
                     v.pos -= 1.0;
                 }
                 const float t = static_cast< float >( v.pos );
-                out[ 2 * i ] += ( v.hist[ 0 ] + ( v.hist_next[ 0 ] - v.hist[ 0 ] ) * t ) * gl;
-                out[ 2 * i + 1 ] += ( v.hist[ 1 ] + ( v.hist_next[ 1 ] - v.hist[ 1 ] ) * t ) * gr;
+                const float l = v.hist[ 0 ] + ( v.hist_next[ 0 ] - v.hist[ 0 ] ) * t, r = v.hist[ 1 ] + ( v.hist_next[ 1 ] - v.hist[ 1 ] ) * t;
+                out[ 2 * i ] += l * v.level[ 0 ] + r * v.level[ 1 ];
+                out[ 2 * i + 1 ] += l * v.level[ 2 ] + r * v.level[ 3 ];
                 v.pos += step;
             }
+        }
+
+        static void step_ramp( voice_t& v )
+        {
+            if ( v.ramp <= 0 ) return;
+            for ( int k = 0; k < 4; ++k ) v.level[ k ] += v.delta[ k ];
+            if ( --v.ramp == 0 )
+                for ( int k = 0; k < 4; ++k ) v.level[ k ] = v.target[ k ];
         }
 
         std::uint32_t next_id( )

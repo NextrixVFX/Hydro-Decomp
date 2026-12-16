@@ -363,6 +363,7 @@ inline void c_world::pause_bind( )
             m_sound.start( m_sound.user, id );
     };
     h.m_tick_paused = [ this ]( bool paused ) { m_race.ticks.pause_count += paused ? 1 : -1; };   // slots 11 / 12
+    h.m_category_paused = [ this ]( bool paused ) { audio_init( ); m_audio.events.category_paused( "game", paused ); };   // getCategory "game" vt+0x30
     h.m_delta = [ this ] { return m_race.ticks.dt; };
     h.m_input = [ this ]( const char* name ) { return m_race.input && m_race.input->manager.pressed( 0, name ); };
     h.m_touches = [ this ] { return static_cast< std::int32_t >( m_touch.m_priority ); };   // g 0x759070 +0x1C: 0x8000 under a box (world/msgbox.hxx)

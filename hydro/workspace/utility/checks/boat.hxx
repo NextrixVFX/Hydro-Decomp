@@ -1164,7 +1164,7 @@ inline boat_engine_audio_hooks_t boat_audio_log_hooks( boat_engine_audio_log_t& 
     boat_engine_audio_hooks_t hooks;
     hooks.user = &log;
     hooks.release = []( void* u, std::uint32_t h ) { auto& l = *static_cast< boat_engine_audio_log_t* >( u ); l.got.push_back( 1 ); l.got.push_back( h ); };
-    hooks.get_event = []( void* u, int slot, const std::string& name, std::uint32_t* h )
+    hooks.get_event = []( void* u, std::uint8_t*, int slot, const std::string& name, std::uint32_t* h )
     {
         auto& l = *static_cast< boat_engine_audio_log_t* >( u );
         const auto a = l.next < l.answers.size( ) ? l.answers[ l.next++ ] : std::pair< unsigned, unsigned >( 0, 0 );

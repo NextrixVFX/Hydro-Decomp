@@ -351,7 +351,8 @@ struct boat_engine_audio_hooks_t
 {
     void* user = nullptr;
     void ( *release )( void* user, std::uint32_t handle ) = nullptr;
-    bool ( *get_event )( void* user, int slot, const std::string& name, std::uint32_t* handle ) = nullptr;
+    // `image` + `slot` = the VuAudioEvent holder retail hands setCallback( h, 0x50FBB0, holder ) on FMOD_OK.
+    bool ( *get_event )( void* user, std::uint8_t* image, int slot, const std::string& name, std::uint32_t* handle ) = nullptr;
     void ( *start )( void* user, std::uint32_t handle ) = nullptr;
     void ( *attributes )( void* user, std::uint32_t handle, const float* position, const float* velocity ) = nullptr;
     void ( *parameter )( void* user, std::uint32_t handle, const char* name, float value ) = nullptr;
@@ -374,7 +375,7 @@ inline bool boat_audio_event_create( std::uint8_t* engine, int slot, const std::
     if ( name.empty( ) )
         return false;
     std::uint32_t got = 0;
-    const bool ok = hooks.get_event && hooks.get_event( hooks.user, slot, name, &got );
+    const bool ok = hooks.get_event && hooks.get_event( hooks.user, engine, slot, name, &got );
     image_put32( engine, slot + 4, got );
     return ok;
 }

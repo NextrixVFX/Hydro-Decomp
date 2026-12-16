@@ -94,15 +94,17 @@ namespace audio
             events.update( dt * 1000.0f );
             if ( music_voice )
             {
-                const float g = music_volume * events.category_gain( "music" );
-                mixer.set( music_voice, g, g, 1.0f );
+                const float g = std::fmin( music_channel * events.category_gain( "music" ), 1.0f );
+                const float m[ 4 ] = { g, 0.0f, 0.0f, g };   // a 2D stereo stream: straight through (sub_100A5610)
+                mixer.set( music_voice, m, 1.0f );
                 mixer.pause( music_voice, events.category_paused_chain( "music" ) );
             }
         }
 
         // ---- the music stream object (g_vugameutil +0x38: +0 asset, +4 sound, +8 subsound, +0xC channel) ----
         std::uint32_t music_voice = 0;     // the channel (g_vugameutil +0x44)
-        float music_volume = 0.0f;         // g_vugameutil +0x48 (Channel::setVolume)
+        float music_volume = 0.0f;         // g_vugameutil +0x48 (the track's level)
+        float music_channel = 0.0f;        // the channel's own volume (Channel::setVolume)
 
         // 0x564510: stops and releases what was held, then opens the VuAudioStreamAsset (FMOD_OPENMEMORY |
         // FMOD_LOOP_NORMAL, its first subsound). False when the asset is missing.
@@ -127,19 +129,14 @@ namespace audio
         {
             if ( !m_music_stream ) return;
             music_voice = mixer.play_stream( m_music_stream, false );
-            const float g = music_volume * events.category_gain( "music" );
-            mixer.set( music_voice, g, g, 1.0f );
+            music_channel = 1.0f;
         }
 
-        // Channel::setVolume on the music channel (0x4D2DE0's last call, End's tick 0x4BAB10).
+        // Channel::setVolume on the music channel (0x4D2DE0's last call, End's tick 0x4BAB10); +0x48 is not touched.
         void music_set_volume( float v )
         {
-            music_volume = v;
             if ( music_voice )
-            {
-                const float g = v * events.category_gain( "music" );
-                mixer.set( music_voice, g, g, 1.0f );
-            }
+                music_channel = v;
         }
 
         // Channel::isPlaying: a looping stream plays until stopped.

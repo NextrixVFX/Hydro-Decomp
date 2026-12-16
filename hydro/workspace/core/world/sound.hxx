@@ -44,7 +44,27 @@ struct sound_hooks_t
     // VuTransformComponent::setWorldTransform 0x5344A0 (thiscall the transform; matrix*, notify) - the motion IF's
     // first call; world/transform.hxx's entity_set_world is its recreation (the world agent's).
     void ( *set_world )( void* user, const float* matrix, bool notify ) = nullptr;
+    // FMOD::Event::getParameter 0x64C350 (by name; answers FMOD_RESULT) and FMOD::EventParameter::setValue 0x64C34C.
+    int ( *get_parameter )( void* user, std::uint32_t event, const char* name, std::uint32_t* parameter ) = nullptr;
+    void ( *set_value )( void* user, std::uint32_t parameter, float value ) = nullptr;
+    // EventSystem::getGroup 0x64C33C and EventGroup::getEvent (vt+0x20, mode 1): FMOD_RESULT answers.
+    int ( *get_group )( void* user, const char* path, std::uint32_t* group ) = nullptr;
+    int ( *group_event )( void* user, std::uint32_t group, const char* name, std::uint32_t* event ) = nullptr;
 };
+
+// 0x41E060 (BoostMisfire, the name at boat +0x1A4), 0x41E100 (jump, +0x1BC), 0x41E1A0 (jump refused, +0x1D4) and
+// 0x41E240 (destroyed, +0x1EC) are one body (thiscall the boat): getEvent( name, 1, &event ) and on FMOD_OK
+// set3DAttributes( event, the transform's +0x80 (boat +0x50 -> +0x80), null, null ), start( event ). No handle kept.
+inline void boat_one_shot( const std::string& name, const float* position, const sound_hooks_t& h )
+{
+    std::uint32_t ev = 0;
+    if ( !h.get_event || h.get_event( h.user, name.c_str( ), 1u, &ev, nullptr ) != 0 )
+        return;
+    if ( h.attributes )
+        h.attributes( h.user, ev, position, nullptr, nullptr );
+    if ( h.start )
+        h.start( h.user, ev );
+}
 
 // The VuAudioEvent holder (8 bytes: +0 / +1 flags, +4 the FMOD event) as retail lays it.
 struct sound_event_t
@@ -71,7 +91,7 @@ inline bool sound_event_create( sound_event_t& holder, const std::string& name, 
         if ( p->h->stop )
             p->h->stop( p->h->user, e, false );
     };
-    a.get_event = []( void* u, int, const std::string& nm, std::uint32_t* e ) -> bool
+    a.get_event = []( void* u, std::uint8_t*, int, const std::string& nm, std::uint32_t* e ) -> bool
     {
         const auto* p = static_cast< bridge_t* >( u );
         const int r = p->h->get_event ? p->h->get_event( p->h->user, nm.c_str( ), 1u, e, p->holder ) : -1;
