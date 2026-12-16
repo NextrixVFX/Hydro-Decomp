@@ -303,7 +303,7 @@ btQuaternion btRigidBody::getOrientation() const
 void btRigidBody::setCenterOfMassTransform(const btTransform& xform)
 {
 
-	// hydro-recomp PATCH (2.82 -> retail 2.79): retail @0x50E660 tests
+	// hydro-decomp PATCH (2.82 -> retail 2.79): retail @0x50E660 tests
 	// (m_collisionFlags & 3), i.e. static OR kinematic; 2.82 tests only
 	// kinematic. A static body keeps its old interpolation transform.
 	if (isStaticOrKinematicObject())

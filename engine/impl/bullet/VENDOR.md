@@ -21,7 +21,7 @@ the user:
 
 See memory/audit.md "VU DYNAMICS GLUE READ" for what has been read.
 
-## Patch log (each change cites the retail evidence; marked `hydro-recomp PATCH` in source)
+## Patch log (each change cites the retail evidence; marked `hydro-decomp PATCH` in source)
 
 1. `btRigidBody::setCenterOfMassTransform` - `isKinematicObject()` ->
    `isStaticOrKinematicObject()`. Retail @0x50E660 tests `flags & 3`.

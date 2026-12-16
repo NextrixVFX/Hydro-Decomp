@@ -1,4 +1,4 @@
-# hydro-recomp
+# hydro-decomp
 [![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/1120-hydro-thunder-hurricane/)
 
 A native recreation of **Hydro Thunder Hurricane** (the Windows / UWP release), rebuilt function by function
@@ -128,7 +128,7 @@ wins over `HydroThunderUWP\Base.apf`, so a copy beside the exe is used first. Th
 ```
 <any folder>\
     HydroThunderUWP\     <- your game install: HydroThunder.exe, Base.apf, ...
-    hydro-recomp\        <- this repository
+    hydro-decomp\        <- this repository
     hydro-tools\         <- the research / oracle tools (not in this repository)
 ```
 

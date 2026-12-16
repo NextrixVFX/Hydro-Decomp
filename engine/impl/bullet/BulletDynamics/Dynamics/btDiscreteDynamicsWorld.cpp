@@ -486,7 +486,7 @@ void	btDiscreteDynamicsWorld::internalSingleStepSimulation(btScalar timeStep)
 	dispatchInfo.m_debugDraw = getDebugDrawer();
 
 
-	// hydro-recomp PATCH (2.82 -> retail 2.79): retail @0x600E80 has no
+	// hydro-decomp PATCH (2.82 -> retail 2.79): retail @0x600E80 has no
 	// createPredictiveContacts call - predictive contacts are a 2.82 addition.
 	// The function itself is left in place (unreferenced) until the vtable
 	// layout is diffed.
@@ -1126,7 +1126,7 @@ void	btDiscreteDynamicsWorld::predictUnconstraintMotion(btScalar timeStep)
 		btRigidBody* body = m_nonStaticRigidBodies[i];
 		if (!body->isStaticOrKinematicObject())
 		{
-			// hydro-recomp PATCH (2.82 -> retail 2.79): retail @0x6031B0 calls
+			// hydro-decomp PATCH (2.82 -> retail 2.79): retail @0x6031B0 calls
 			// integrateVelocities (@0x50E490) here, before applyDamping - 2.79
 			// integrates external forces in this pass, not in the solver.
 			// DEPENDENCY: the 2.82 solver's own force integration must be
