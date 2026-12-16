@@ -1407,6 +1407,35 @@ inline void race_session_motion_update( race_session_t& rs, entity_t& target, bo
         }
         return;
     }
+    // VuWaterSurfaceEntity / VuWaterRampEntity's motion IF (vtable 0x753F08 / 0x75378C) slot 0 0x5DC3B0: setWorldTransform
+    // (0x5344A0, notify 1) on the motion component's matrix; the watcher (slot 12 0x5DB610 / the ramp's 0x5D70A0)
+    // re-sets the surface at the new height (watchers.hxx water_surface_motion). Monster Island's lap 2 / 3 drop.
+    if ( cls == "VuWaterSurfaceEntity" || cls == "VuWaterRampEntity" )
+    {
+        water_surface_boxes_t boxes;
+        if ( !rs.world.water || !water_surface_motion( *rs.world.water, target, m, false, boxes ) )
+            race_unwired( rs, "a water surface motion target whose water / world is not modelled - 0x5DC3B0 not run" );
+        else
+        {
+            static std::map< const entity_t*, float > said;   // ours: the height, logged once per metre
+            const auto it = said.find( &target );
+            if ( it == said.end( ) || std::fabs( it->second - m[ 14 ] ) >= 1.0f )
+            {
+                said[ &target ] = m[ 14 ];
+                LOG_INFO( "race: water surface %s at z %.1f (0x5DC3B0)", target.m_name.c_str( ), m[ 14 ] );
+            }
+        }
+        return;
+    }
+    // VuTransformEntity's motion IF (vtable 0x752A7C at entity +0x5C) slot 0 0x5CE060: only its own
+    // VuOffsetAttachComponent's (+0x68) slot 14 0x5AF900 with the motion's +0x18 matrix, +0x58 linear, +0x68 angular -
+    // its own transform is not written. Monster Island's Tylosaur rides one (TyloTransform -> Prop Tylos -> emitters).
+    if ( cls == "VuTransformEntity" )
+    {
+        if ( rs.world.attach_update )
+            rs.world.attach_update( target, m, linear, angular );
+        return;
+    }
     if ( cls != "VuPropEntity" && cls != "VuRampEntity" && cls != "VuBreakablePropEntity" && cls != "VuAnimatedPropEntity" )
     {
         race_unwired( rs, "a motion target of class " + cls + " - its motion IF slot 0 is not read (UNKNOWN, not run)" );

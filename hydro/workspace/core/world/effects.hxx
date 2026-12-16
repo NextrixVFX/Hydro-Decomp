@@ -208,7 +208,9 @@ public:
 
     // The draw (ours - see the top), into placement group 11 (dropped first, as the old c_pfx did). Texture: path ->
     // texture id; Model: path -> the model's parts (c_world::pfx_parts).
-    std::function< bool( const std::string& asset, const float* matrix, std::uint32_t colour ) > m_geom_sink;
+    // The geom pattern's draw 0x5903A0 onto the instance: the colour (+0x74), Rejection Scale Modifier (node +0x54, the
+    // instance's +0x14 by slot 4 0x58FE60) and Dynamic Lighting (node +0x58, the instance's +0x1C byte).
+    std::function< bool( const std::string& asset, const float* matrix, std::uint32_t colour, float rejection, std::uint8_t lighting ) > m_geom_sink;
 
     template < typename Texture, typename Model >
     void draw( const float* eye, const float* target, Texture&& texture, Model&& model, const std::vector< std::uint32_t >* systems = nullptr )
@@ -447,7 +449,7 @@ private:
             float placed[ 16 ];
             pfx_geom_draw_matrix( q, d, instance_scale, placed );
             const std::uint32_t c = pfx_geom_draw_colour( q, tint );
-            if ( m_geom_sink && m_geom_sink( name, placed, c ) )
+            if ( m_geom_sink && m_geom_sink( name, placed, c, m_rt.heap.f( node + 0x54 ), static_cast< std::uint8_t >( m_rt.heap[ node + 0x58 ] & 0xFFu ) ) )
                 continue;   // retail's model draw 0x520130 (world.hxx retail_geoms)
             const float color[ 4 ] = { static_cast< float >( c & 0xFFu ) / 255.0f, static_cast< float >( ( c >> 8 ) & 0xFFu ) / 255.0f,
                                        static_cast< float >( ( c >> 16 ) & 0xFFu ) / 255.0f, static_cast< float >( c >> 24 ) / 255.0f };

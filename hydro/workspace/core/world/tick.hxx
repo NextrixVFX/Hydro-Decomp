@@ -61,6 +61,10 @@ struct tick_manager_t
     float dt = 0.0f;                   // +0x28: this frame's, capped
     float raw = 0.0f;                  // +0x2C
     float previous = 0.0f;             // +0x30: the last frame's +0x28
+    // Ours: the two dts the last tick_run handed its phases (after the pause / slow / count terms) - what a phase's
+    // handlers saw, for the systems our world still runs from the scene frame (tick_phase_dt).
+    float ran_dt = 0.0f;
+    float ran_previous = 0.0f;
 };
 
 // slot 5 0x4F7050.
@@ -136,6 +140,21 @@ inline void tick_unregister_all( tick_manager_t& tm, const void* owner )
 // next tick when it is earlier (std::list's range-for has the same order;
 // oracle case tick_same_pass). A handler unregistering ITSELF during its call
 // leaves retail reading a freed node - not modelled (std::list: undefined).
+inline void tick_run( tick_manager_t& tm, double now );
+
+// Ours: the dt the named phase's handlers got in the last tick_run (its flag: the previous frame's), -1 when no
+// such phase. 0 while paused - retail's VuWaterTexture / VuAnimatedPropEntity / VuMotionEntity / VuGfxSort /
+// VuPfx* handlers are on these phases of g_vutickmanagerimpl 0x759008 and so stand still on a pause.
+inline float tick_phase_dt( tick_manager_t& tm, const char* name )
+{
+    const tick_phase_t* p = tick_find_phase( tm, name );
+    if ( !p )
+        return -1.0f;
+    if ( !p->enabled )
+        return 0.0f;
+    return p->last_dt ? tm.ran_previous : tm.ran_dt;
+}
+
 inline void tick_run( tick_manager_t& tm, double now )
 {
     const float raw = static_cast< float >( now - tm.clock );
@@ -158,6 +177,8 @@ inline void tick_run( tick_manager_t& tm, double now )
     }
     if ( tm.pause_count != 0 )
         dt = previous = 0.0f;
+    tm.ran_dt = dt;
+    tm.ran_previous = previous;
     std::uint32_t phase_index = spikes::k_phase;   // ours: utility/spikes.hxx
     for ( tick_phase_t& p : tm.phases )
     {

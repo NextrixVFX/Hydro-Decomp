@@ -302,7 +302,15 @@ inline c_world::retval_t c_world::dispatch( const std::string& entity, const std
         audio_emitter_t& a = static_cast< audio_emitter_state_t* >( em->second->m_state.get( ) )->value;
         const transform_component_t* t = entity_transform( *em->second );
         if ( plug == "Start" && t && !em->second->m_world_unknown )
+        {
             audio_emitter_start( a, t->world + 12, m_sound );
+            // Ours (diagnostic): which event, where, how far from the listener, and whether getEvent gave one.
+            const float* lp = m_audio.events.listener( ).pos;
+            const float* wp = t->world + 12;
+            const float dx = wp[ 0 ] - lp[ 0 ], dy = wp[ 1 ] - lp[ 1 ], dz = wp[ 2 ] - lp[ 2 ];
+            LOG_INFO( "audio: emitter %s . Start '%s' at %.1f %.1f %.1f, %.0f m from the listener - event %08x", entity.c_str( ), a.event_name.c_str( ),
+                      wp[ 0 ], wp[ 1 ], wp[ 2 ], std::sqrt( dx * dx + dy * dy + dz * dz ), a.holder.event( ) );
+        }
         else if ( plug == "Stop" )
             audio_emitter_stop( a, m_sound );
         else

@@ -12,7 +12,8 @@
 // The asset's fluids and collision meshes share the name: the piece's Asset.
 // ORDER OURS (flagged): setGravity runs at the first launch, not at the load: the session's dynamics do not exist yet when the sections load.
 // ORDER OURS (flagged): the models are looked up at the first launch through the world's debris_model, as race_session_debris_bind does, not at the load: nothing reads them before.
-// HOOKS: the piece's pfx (g_vupfximpl) is the runtime's; the draw of a piece's pfx (slot vt+0x38) is the runtime's own walk.
+// HOOKS: the piece's pfx (g_vupfximpl) is the runtime's; its draw (0x4121C0's slot vt+0x38 per piece) goes on the race's pfx
+// draw list (world/opening.hxx race_session_pfx_draw), not here.
 
 #include <workspace/core/boat/damage.hxx>
 #include <workspace/core/boat/effects.hxx>

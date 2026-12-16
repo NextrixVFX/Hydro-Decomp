@@ -8,6 +8,9 @@
 #include <cstring>
 #include <ctime>
 #include <string>
+#if defined( _WIN32 )
+#include <share.h>
+#endif
 
 #if HYDRO_HOST_WINDOWS
 #  ifndef WIN32_LEAN_AND_MEAN
@@ -80,10 +83,8 @@ namespace logger
                 std::string p( path, n );
                 const std::size_t slash = p.find_last_of( "\\/" );
                 p = ( slash == std::string::npos ? std::string( ) : p.substr( 0, slash + 1 ) ) + "hydro.log";
-                std::FILE* f = nullptr;
-                if ( fopen_s( &f, p.c_str( ), "wb" ) != 0 )
-                    return nullptr;
-                return f;
+                // _fsopen with _SH_DENYWR, not fopen_s (which locks the file): the log can be read while the game runs.
+                return _fsopen( p.c_str( ), "wb", _SH_DENYWR );
 #else
                 return std::fopen( "hydro.log", "wb" );
 #endif

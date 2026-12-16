@@ -94,6 +94,7 @@ struct race_drive_t
     // DriverTarget plug (0x42FF90, not wired) sets one.
     nuisance_pilot_t nuisance_pilot;
     nuisance_target_t nuisance_target;
+    bool nuisance_said = false;   // ours: the diagnostic's once-per-target flag
     human_pilot_t human_pilot;
     human_decision_driver_t human_driver;
     camera_env_t camera_env;
@@ -564,7 +565,20 @@ inline void race_drive_driver( void* user, float dt )
         // views go with it.
         h.user = &r;
         h.release_target = []( void* u ) { race_drive_release_target( race_drive_of( u ) ); };
+        const bool had = r.nuisance_pilot.target;
         nuisance_driver_tick( *s.track, r.nuisance_pilot, t, r.nuisance_target, *s.random, dt, h );
+        // Ours (diagnostic): why a targeted nuisance boat says nothing - once per target.
+        if ( had && !r.nuisance_pilot.target )
+            LOG_INFO( "race: nuisance %s lost its target in the tick (no target sector: 0x40E060's release)", race_drive_boat( r ).name.c_str( ) );
+        if ( !had && r.nuisance_pilot.target )
+            r.nuisance_said = false;
+        if ( r.nuisance_pilot.target && !r.nuisance_said )
+        {
+            r.nuisance_said = true;
+            const std::uint8_t* drv = r.nuisance_pilot.driver;
+            LOG_INFO( "race: nuisance %s targeted - lines %d, event word %08x, boat +0x46B %d", race_drive_boat( r ).name.c_str( ),
+                      h.line_count( h.user ), drv ? load_word( drv, 0xFC ) : 0u, static_cast< int >( r.d.boat[ 0x46B ] ) );
+        }
         return;
     }
     if ( r.ghost )
@@ -929,8 +943,12 @@ inline void race_drive_setup( race_session_t& s, const value_t* constant_db, std
                 launch.push_back( boat_launch_piece_t{ q->image.data( ), &q->body.body.body, q->pfx } );
             const solver_rigid_t body = boat_decision_body( d.d.body );
             boat_debris_launch( db, sub, rb.debris.parts, launch, reinterpret_cast< const float* >( d.d.transform + 0x50 ), body, *rs.random, race_piece_launch_hooks( d ) );
-            LOG_INFO( "race: boat %d destroyed (sync %d): %d pieces, %d parts, at %.1f %.1f %.1f", static_cast< int >( d.index ), rs.dynamics->syncs, static_cast< int >( launch.size( ) ),
-                      static_cast< int >( rb.debris.parts.size( ) ), state_f( d.d.transform, 0x80 ), state_f( d.d.transform, 0x84 ), state_f( d.d.transform, 0x88 ) );
+            int fires = 0;
+            for ( const std::unique_ptr< race_piece_t >& q : rb.debris.pieces )
+                fires += load_word( q->image.data( ), 0x228 ) != 0u ? 1 : 0;
+            LOG_INFO( "race: boat %d destroyed (sync %d): %d pieces (%d with a pfx system), %d parts, at %.1f %.1f %.1f", static_cast< int >( d.index ), rs.dynamics->syncs,
+                      static_cast< int >( launch.size( ) ), fires, static_cast< int >( rb.debris.parts.size( ) ), state_f( d.d.transform, 0x80 ), state_f( d.d.transform, 0x84 ),
+                      state_f( d.d.transform, 0x88 ) );
         };
         // 0x41E240: an FMOD one-shot at the boat (g 0x759010 EventSystem getEvent on the name at +0x1EC, set3DAttributes at the
         // transform's +0x80, start, release - imports 0x64C348 / 0x64C358 / 0x64C354): the audio platform layer, a hook.

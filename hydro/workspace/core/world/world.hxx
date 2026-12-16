@@ -1316,6 +1316,26 @@ public:
         m_game_util = util;
         m_logic_game.game_data = &m_game_util;
         m_logic_game.unrecreated = &m_logic_unrecreated;
+        // The entity repository g 0x759080 vt+0x28 and retail memory, over the race's model: an event's entity is a
+        // boat's token (session.hxx race_entity_token); its words are the session's (a boat's +0x220 driver, the
+        // driver's vtable) or, failing those, the boat entity's own image (+0 its vtable, +0x4AC its lap - the
+        // VuOncePerLapFilterEntity 0x42D6E0 read). Anything else: 0 (the filters count it unrecreated).
+        m_logic_game.user = &m_race;
+        m_logic_game.find = []( void* u, std::uint32_t hash ) -> std::uint32_t {
+            return race_entity_of_token( *static_cast< race_session_t* >( u ), hash ) >= 0 ? hash : 0u;
+        };
+        m_logic_game.word = []( void* u, std::uint32_t address ) -> std::uint32_t {
+            race_session_t& rs = *static_cast< race_session_t* >( u );
+            const auto w = rs.words.find( address );
+            if ( w != rs.words.end( ) )
+                return w->second;
+            const int k = race_entity_of_token( rs, address & ~0x000FFFFFu );
+            const std::uint32_t at = address & 0x000FFFFFu;
+            if ( k < 0 || rs.boats[ static_cast< std::size_t >( k ) ]->graph.objects.empty( ) )
+                return 0u;
+            const std::vector< std::uint8_t >& image = rs.boats[ static_cast< std::size_t >( k ) ]->graph.objects[ 0 ].image;
+            return at + 4u <= image.size( ) ? load_word( image.data( ), at ) : 0u;
+        };
         const race_game_kind_t game_kind = race_game_kind( race_game_data_text( util, nullptr, "GameType" ) );
         m_defer_project_initialized = race && front_end && ( game_kind == race_game_kind_t::race || game_kind == race_game_kind_t::time_trial ||
                                                               game_kind == race_game_kind_t::slalom || game_kind == race_game_kind_t::ghost );
@@ -1582,6 +1602,16 @@ public:
                 continue;
             const std::uint8_t* boat = b.graph.objects[ 0 ].image.data( );
             gfx_retail_boat_t& r = *m_retail_boats[ k ];
+            // The draw manager's leaf 0x5A7A90: the component's draw only when (its mask +0x1C & the pass's +0x18) == the
+            // pass's. The boat's Vu3dDrawComponent (+0x6C) is made with Reflect 0 (ctor push 0 at 0x41BFE5 -> 0x531A40) and
+            // the race boats' documents carry no Components: in a race no boat reaches the reflection pass.
+            if ( p.m_reflecting )
+            {
+                const int draw = race_session_ref( b.graph, 0, 0x6C );
+                const std::uint8_t reflect = draw >= 0 ? b.graph.objects[ static_cast< std::size_t >( draw ) ].image[ 0x1C ] : 0u;
+                if ( ( reflect & 1u ) == 0u )
+                    continue;
+            }
             if ( b.ghost )   // slot 12 0x422590: the fade, then 0x41EAE0
             {
                 const std::size_t human = race_ghost_human( m_race );
@@ -1637,7 +1667,9 @@ public:
     // draw. The frustum block is 0x50C550's, fed from OUR camera (the dev vantage: eye / target, the
     // viewport's fov_y 1.05, near 0.5, the display's aspect; retail's +384 is tanf of the horizontal half
     // angle).
-    void water_draw( float dt )
+    // build_dt: the "Build" phase's (VuWaterTexture's clock 0x607D00); decision_dt: the "Decision" phase's (VuGfxSort's
+    // gTime 0x53ACA0) - see phase_dt.
+    void water_draw( float build_dt, float decision_dt )
     {
         if ( m_water.surfaces.empty( ) )
             return;
@@ -1665,16 +1697,16 @@ public:
             spikes::count( spikes::c_water_vertices, static_cast< std::uint32_t >( m_grid_frame.vertices.size( ) ) );
         }
         const spikes::scope_t spike( spikes::k_water_stage );
-        water_stage_frame( dt );
+        water_stage_frame( build_dt, decision_dt );
     }
     // The frame's water on retail's programs (world/waterpass.hxx). The record is 0x53ABA0's statics 0x7596E0: 0x52F690 at the camera's eye (0x5588B0 runs it each view), the blender when a race
     // owns one; without a race the settings entity applied at load stands for it.
-    void water_stage_frame( float dt )
+    void water_stage_frame( float build_dt, float decision_dt )
     {
         water_stage_attach( );
         if ( m_water_texture_set )
             m_stage.wave_settings( m_water_texture );
-        water_stage_view( dt );
+        water_stage_view( build_dt, decision_dt );
     }
     // Once per stage; world/prewarm.hxx calls it at the load, the first frame otherwise.
     void water_stage_attach( )
@@ -1696,7 +1728,7 @@ public:
             LOG_INFO( "water: %d surfaces on %d retail shaders", static_cast< int >( m_stage.m_surface_shader.size( ) ), static_cast< int >( m_stage.m_pass->m_shaders.size( ) ) );
         }
     }
-    void water_stage_view( float dt )
+    void water_stage_view( float build_dt, float decision_dt )
     {
         std::uint32_t record[ 22 ];
         std::memcpy( record, m_gfx_record, sizeof( record ) );
@@ -1717,7 +1749,7 @@ public:
         std::memcpy( &view.m_statics.m_foam_size, &record[ 14 ], 4 );
         std::memcpy( view.m_statics.m_decal_ambient, &record[ 15 ], 4 );
         std::memcpy( view.m_statics.m_decal_diffuse, &record[ 16 ], 4 );
-        m_stage.frame( dt, m_grid_frame, view, m_water.render_flags[ 2 ] != 0u );
+        m_stage.frame( build_dt, m_grid_frame, view, m_water.render_flags[ 2 ] != 0u );
         c_engine::clear_colour( &record[ 1 ] );
         water_reflection_plane_tick( m_reflection_plane, &m_water, m_eye );
         c_engine::reflection_plane( m_reflection_plane.m_plane );
@@ -1735,7 +1767,7 @@ public:
                             gfx_scene_view_attach( model, *v );
                     }
         if ( m_retail )
-            m_retail->frame( dt, record, m_far, m_lights );
+            m_retail->frame( decision_dt, record, m_far, m_lights );
     }
     // The static model components on retail's path: the frame's walk, each component's draw 0x5B0730. The list stands for the draw manager's tree.
     void retail_attach( )
@@ -1750,8 +1782,14 @@ public:
         m_retail->m_read = [ this ]( const std::string& entry, std::vector< std::uint8_t >& out ) { return m_archive.read( entry.c_str( ), out ); };
         m_retail->m_cube_name = [ this ]( const std::string& name ) { return m_rig.substitute( "VuCubeTextureAsset", name ); };
         m_retail->m_draw = [ this ]( gfx_sort_t& sort, const gfx_draw_params_t& p ) {
+            // The walk 0x5A7B30's seventh plane in the reflection pass (0x5A75E0 adds the clip plane +0x1C): a drawable whose
+            // world box is wholly behind it (0x562510 = -1) is not reached. Our flat lists stand for the tree (the camera's
+            // six planes are left to the parts' own tests, as before).
+            const auto below = [ &p ]( const float* aabb ) {
+                return p.m_reflecting && dbrt_plane_box( aabb, aabb + 4, p.m_clip, dbrt_plane_sign( p.m_clip ) ) == -1;
+            };
             for ( static_draw_item_t& item : m_static_draws )
-                if ( item.retail && !item.off && ( ( p.m_reflecting & item.draw.reflect ) == p.m_reflecting ) )
+                if ( item.retail && !item.off && ( ( p.m_reflecting & item.draw.reflect ) == p.m_reflecting ) && !below( item.aabb ) )
                 {
                     item.retail->m_draw = &item.draw;
                     item.retail->draw( sort, p );
@@ -1771,7 +1809,7 @@ public:
                 if ( !item.visible )
                     continue;
                 const animated_draw_t s = animated_model_select( item.draw, item.aabb, item.aabb + 4, p.m_eye, p.m_skip_models != 0u );
-                if ( !s.drawn || !item.retail || ( p.m_reflecting & item.draw.reflect ) != p.m_reflecting )
+                if ( !s.drawn || !item.retail || ( p.m_reflecting & item.draw.reflect ) != p.m_reflecting || below( item.aabb ) )
                     continue;
                 const std::vector< float >* palette = prop_palette( item );
                 if ( palette == nullptr )
@@ -1798,7 +1836,10 @@ public:
             if ( !p.m_reflecting )
                 for ( retail_geom_t& g : m_retail_geoms )
                 {
+                    // 0x5903A0 per draw (the model is shared per asset here): the colour, the rejection scale and lighting.
                     g.model->m_colour = g.colour;
+                    g.model->m_lod = g.rejection;
+                    g.model->m_byte_1c = g.lighting;
                     g.model->draw( sort, g.matrix, p );
                 }
             // 0x558AC0 / 0x558C00 after the walk: 0x5BBAA0. Ours, flagged: the level's "Foliage Tint" as loaded for the composer's +0xA8: whether it follows the blended settings is unread.
@@ -1823,7 +1864,7 @@ public:
         }
         else
             LOG_WARNING( "pfx: the renderers' programs did not load: quads and trails stay on the hand path" );
-        m_pfx.m_geom_sink = [ this ]( const std::string& asset, const float* matrix, std::uint32_t colour ) {
+        m_pfx.m_geom_sink = [ this ]( const std::string& asset, const float* matrix, std::uint32_t colour, float rejection, std::uint8_t lighting ) {
             gfx_static_model_t*& model = m_retail_geom_models[ asset ];
             if ( model == nullptr )
             {
@@ -1838,6 +1879,8 @@ public:
             g.model = model;
             std::memcpy( g.matrix, matrix, 64 );
             g.colour = colour;
+            g.rejection = rejection;
+            g.lighting = lighting;
             m_retail_geoms.push_back( g );
             return true;
         };
@@ -1983,7 +2026,11 @@ public:
         {
             std::memcpy( m_eye, m_race.viewport_camera + 0x00, sizeof( m_eye ) );
             std::memcpy( m_target, m_race.viewport_camera + 0x10, sizeof( m_target ) );
-            m_far = m_authored_far;
+            // The boat camera's far plane (+0x17C, from boat +0x408: 0x52F690's blend of the global and zone settings,
+            // VuBoatCamera_tick 0x409900 -> 0x50BBE0), as the front end's below.
+            std::memcpy( &m_far, m_race.viewport_camera + 0x17C, sizeof( m_far ) );
+            if ( !( m_far > 0.0f ) )
+                m_far = m_authored_far;   // ours: the camera has not ticked yet
             camera_lens( m_race.viewport_camera );
         }
         else if ( m_background.rig )
@@ -2046,23 +2093,35 @@ public:
         water_view_build( m_water, m_water_view );
         trace::frame( ).ocean += trace::now( ) - ocean_start;
     }
+    // In a race, the dt retail's g_vutickmanagerimpl 0x759008 hands the phase's handlers (0 while paused, the race's
+    // time scale, the previous frame's for a flagged phase): VuWaterTexture (ctor 0x607720) "Build", VuGfxSort
+    // (0x53A0C0) / VuDelayEntity (0x5DFAF0) "Decision", VuMotionEntity (0x61A420) "Motion", VuAnimatedPropEntity
+    // (0x5ECA60) "Anim", VuCoronaEntity "Corona", VuPfxImpl (0x51E390) / VuPfxManager (0x52B7B0) "Final". Out of a
+    // race, the frame's. SUBSTITUTION (flagged): these systems still run here, after the race's tick, not inside it.
+    float phase_dt( float dt, const char* phase )
+    {
+        if ( !m_race.active )
+            return dt;
+        const float d = tick_phase_dt( m_race.ticks, phase );
+        return d < 0.0f ? dt : d;
+    }
     void scene_frame_rest( float dt )
     {
         race_draw( );
-        water_draw( dt );
+        water_draw( phase_dt( dt, "Build" ), phase_dt( dt, "Decision" ) );
         // The crossing test wants the position of whatever the plane's Trigger
         // Type accepts. With no boat in the scene the dev vantage stands in,
         // so flying the orbit through a plane still exercises the real test.
         // In a race the crossings are the Triggers tick's (race_triggers, on the boats' instigators); the probe is ours.
         if ( !m_race.active )
             m_triggers.update( m_target, [ this ]( const std::string& path, const std::string& plug ) { fire( path, plug ); } );
-        update_delays( dt );
-        update_rotators( dt );
+        update_delays( phase_dt( dt, "Decision" ) );
+        update_rotators( phase_dt( dt, "Motion" ) );
 
         const double props_start = trace::now( );
         {
             const spikes::scope_t spike( spikes::k_skin );
-            skin_props( dt );
+            skin_props( phase_dt( dt, "Anim" ) );
             animated_attach_tick( );
         }
         trace::frame( ).props += trace::now( ) - props_start;
@@ -2073,7 +2132,7 @@ public:
         {
             {
                 const spikes::scope_t spike( spikes::k_pfx_tick );
-                m_pfx.frame( dt, m_eye );
+                m_pfx.frame( phase_dt( dt, "Final" ), m_eye );
             }
             const spikes::scope_t spike( spikes::k_pfx_emit );
             m_retail_geoms.clear( );
@@ -2087,7 +2146,7 @@ public:
             c_engine::drop( 14 );
         }
         const spikes::scope_t spike( spikes::k_corona );
-        m_coronas.tick( dt );
+        m_coronas.tick( phase_dt( dt, "Corona" ) );
         // VuCoronaEntity's occlusion 0x61D000, the race's collision world. SUBSTITUTION: the triangle's material byte +0x29 (0x5E7650) is not loaded: every triangle stops the ray. No world (the front end): visible.
         if ( m_race.active && m_race.dynamics )
         {
@@ -2275,6 +2334,8 @@ private:
         gfx_static_model_t* model = nullptr;
         float matrix[ 16 ]{};
         std::uint32_t colour = 0;
+        float rejection = 1.0f;     // the node's +0x54 into the instance's +0x14 (0x58FE60)
+        std::uint8_t lighting = 0;  // the node's +0x58 into the instance's +0x1C (0x5903A0)
     };
     std::vector< retail_geom_t > m_retail_geoms;
     std::map< std::string, gfx_static_model_t* > m_retail_geom_models;

@@ -307,6 +307,9 @@ inline bool race_session_start( race_session_t& s, const std::string& mode, cons
     // tick the game's slot 7, reached from VuGame's tick 0x482F10 in the Decision phase (race_session_game_mode).
     // GameType "TimeTrial": VuTimeTrialGame's machine (rules.hxx timetrial_rules_construct, case timetrial_game_fsm), its
     // slots 13 / 5 in race_begin (start.hxx), its Game exit's TrackDB and the human's boat class (+0x160).
+    // BoatDB (g_vugameutil +8's +0x58) is global in retail: every mode reads it - the nuisance driver's AudioLines
+    // (0x41D500) in a plain Race too, which found nothing while only Time Trial / Slalom set it here.
+    s.boat_db = db.boat_db;
     s.start.timetrial = mode == "TimeTrial";
     s.start.slalom = mode == "Slalom";
     s.start.ghost = mode == "Ghost";
@@ -766,6 +769,12 @@ inline void race_session_pfx_draw( const race_session_t& s, std::vector< std::ui
     for ( const auto& b : s.boats )
     {
         const std::uint8_t* boat = b->graph.objects[ 0 ].image.data( );
+        // 0x41EAE0's first call 0x4121C0: while the debris +0x94, each piece's pfx (+0x228, non-zero) is drawn by its
+        // slot 14 0x58AF60 after the piece's model - on every view, before the controller's systems below.
+        if ( b->io.damage && b->io.damage[ 0x94 ] )
+            for ( const std::unique_ptr< race_piece_t >& q : b->debris.pieces )
+                if ( const std::uint32_t sys = load_word( q->image.data( ), 0x228 ) )
+                    out.push_back( sys );
         if ( !boat[ 0x464 ] || !boat[ 0x465 ] )
             boat_pfx_draw_systems( b->pfx, boat[ 0x46B ], false, out );
     }
