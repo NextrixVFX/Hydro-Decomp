@@ -5,8 +5,8 @@
 //
 // THE SEAM. Retail calls ID3D11Device / ID3D11DeviceContext / IDXGISwapChain directly. Here each of those calls is one virtual
 // of gfx_api_t, named after the D3D11 call, in retail's order with retail's values. gfx_device_t makes no platform decision, so
-// WebGL can implement gfx_api_t later without touching it. The descriptions below hold D3D11's numeric values and D3D11's exact
-// layouts (render/direct.hxx passes them straight through; a WebGL backend maps the numbers).
+// Another backend can implement gfx_api_t later without touching it. The descriptions below hold D3D11's numeric values and D3D11's exact
+// layouts (render/direct.hxx passes them straight through; another backend maps the numbers).
 //
 // Kept as read, because they are what retail does:
 //  - commit 0x5AD3F0 never clears a dirty flag: once set, all three states are rebound before every draw.

@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <vector>
 
-// OURS, not retail: what a frame asks of the device, per pass, against the draw call budget of the WebGL target. Plain integer
+// OURS, not retail: what a frame asks of the device, per pass. Plain integer
 // increments at the device seam (gfx_direct_t, the composer's blit), always on; the per-frame sums and the report are only
 // live with --draw-stats. Nothing here reads or changes what is drawn.
 namespace drawstats

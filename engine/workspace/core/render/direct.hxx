@@ -1,7 +1,7 @@
 #pragma once
 
 // gfx_api_t on real D3D11: render/gfx.hxx's seam, one forwarding line per call, no decisions. A handle is the COM pointer. The
-// description structs hold D3D11's layouts, asserted below. WebGL will be a sibling of this file, not a change to gfx.hxx.
+// description structs hold D3D11's layouts, asserted below. Another backend (Linux / macOS) is a sibling of this file, not a change to gfx.hxx.
 
 #include <workspace/core/render/gfx.hxx>
 #include <workspace/utility/drawstats.hxx>
@@ -193,9 +193,6 @@ struct gfx_direct_t final : gfx_api_t
 
 #endif
 
-#if HYDRO_HOST_WASM
-#  include <workspace/core/render/webgl.hxx>
-using gfx_platform_api_t = gfx_webgl_t;
-#elif HYDRO_HOST_WINDOWS
+#if HYDRO_HOST_WINDOWS
 using gfx_platform_api_t = gfx_direct_t;
 #endif

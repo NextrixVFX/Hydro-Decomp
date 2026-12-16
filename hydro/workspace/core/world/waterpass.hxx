@@ -284,7 +284,7 @@ private:
 };
 
 // THE RUNNING GAME'S SIDE: one object the world owns. attach( ) at the level's load, frame( ) where water_draw built the grid, the engine calls engine_pass inside its transparent stage.
-#if HYDRO_HOST_WINDOWS || HYDRO_HOST_WASM
+#if HYDRO_HOST_WINDOWS
 struct water_stage_t
 {
     gfx_platform_api_t m_api;

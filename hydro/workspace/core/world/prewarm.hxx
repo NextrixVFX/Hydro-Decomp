@@ -11,7 +11,7 @@
 // the pfx assets those and BoatDB name. Every string in them that is the exact name of a texture, cube or model in the pack is made;
 // then the race HUD's textures, the Basic/* and PostProcess/* programs and the water stage.
 // The documents are only read and walked: nothing enters the pfx runtime, and VuRandom is not touched.
-// D3D11's Create calls are complete, so no shader gets an offscreen draw here. WebGL will need one (SPIKES.md).
+// D3D11's Create calls are complete, so no shader gets an offscreen draw here.
 
 inline void prewarm_strings( const value_t& value, std::set< std::string >& out )
 {

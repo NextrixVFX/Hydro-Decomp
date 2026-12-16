@@ -265,7 +265,7 @@ inline void ui_record_icons( ui_record_device_t& d, const ui_minimap_t& m, const
 //
 // What is OURS, flagged:
 // - Its own sort, flipped once a frame after the composer: retail's UI commands share the frame's one sort, type 17 sorting them last.
-#if __has_include( <workspace/core/render/program.hxx> ) && __has_include( <workspace/core/render/resource.hxx> ) && ( HYDRO_HOST_WINDOWS || HYDRO_HOST_WASM )
+#if __has_include( <workspace/core/render/program.hxx> ) && __has_include( <workspace/core/render/resource.hxx> ) && ( HYDRO_HOST_WINDOWS )
 #  define HYDRO_UI_PASS 1
 #  include <workspace/core/render/program.hxx>
 #  include <workspace/core/render/resource.hxx>

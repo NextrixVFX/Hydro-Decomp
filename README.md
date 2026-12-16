@@ -4,10 +4,10 @@
 A native recreation of **Hydro Thunder Hurricane** (the Windows / UWP release), rebuilt function by function
 from the shipped binary - and checked against it.
 
-**Status: playable, but silent.** It boots through the title sequence into retail's menus, and you can pick a
-boat and a track and race to the finish against AI boats. In play it now looks very close to the original. The
-biggest thing missing is audio: there is no sound yet. See [What runs today](#what-runs-today) and
-[Not there yet](#not-there-yet).
+**Status: playable, with sound.** It boots through the title sequence into retail's menus, and you can pick a
+boat and a track and race to the finish against AI boats. In play it looks and now sounds very close to the
+original: music, engines, impacts, voice-over, level ambience and reverb all play. It runs on Windows; Linux and
+macOS builds are next. See [What runs today](#what-runs-today) and [Not there yet](#not-there-yet).
 
 > **No game data is included, and none ever will be.** You need your own legally owned copy of the game.
 > The executable, `Base.apf` and anything derived from their contents stay on your machine (see
@@ -47,8 +47,9 @@ splits functions by what a race actually reaches:
 | game - the rest of what is in scope, including the front end | 2,431 | 910 | 1,216 |
 
 So the game can look finished while the count is well short of it. "Not verified" does not mean missing: code
-can run in the game with no oracle case behind it yet (the *cited* row). `--selftest` currently passes all 622
-checks.
+can run in the game with no oracle case behind it yet (the *cited* row). `--selftest` currently passes 561 checks
+and fails 7: four race / boat-load checks that cannot open the pack from the self-test build, and small
+differences in `boat_load_sections`, `water_material` and `gfx_post`. These are open.
 
 Most verified, by share of code: particles (86%), boat (82%), AI (76%), input (70%) and water (68%). Least
 verified: network (6%), audio (22%) and save / settings (23%).
@@ -65,6 +66,12 @@ verified: network (6%), audio (22%) and save / settings (23%).
   breakables, mines and explosions, foliage, and dynamic lights.
 - **Rendering:** retail's own shaders through retail's sort and frame composer, including the water, sky and
   reflections, particles and coronas.
+- **Audio:** retail's FMOD Designer projects played by our own runtime, recreated from the shipped FMOD Ex /
+  Event DLLs rather than linking them: the event system (layers, parameters, envelopes, playlists, categories,
+  callbacks), 3D rolloff and panning, the DSP effects, the level reverb zones, the IMA ADPCM sound banks and the
+  CELT music streams. The game's calls into it (music cues, ducking, engines, hull and impact sounds, voice-over,
+  level emitters, nuisance boats) are recreated as the rest of the game is. Output goes through
+  [miniaudio](https://miniaud.io/), the only part that talks to the device.
 - **Saves:** profile, records, ghosts and hidden packages, in a local file that matches retail's byte for byte.
 
 A few things here are ours, not retail's, and each is off or at retail's behaviour by default unless noted: extra
@@ -76,11 +83,13 @@ frame rate.
 
 The [inventory](docs/INVENTORY.md) is the full scope; this is what you would notice:
 
-- **Audio.** Retail plays everything through FMOD, and nothing replaces it yet, so engines, music, effects and
-  voice-over are silent. The game logic that asks for them is largely in place and has nothing to play them.
+- **Audio details.** FMOD's surround fold-down is not recreated yet (some wind layers play louder than the
+  original's stereo mix), nor doppler; voices are stolen oldest-first instead of quietest-first; emitters attached
+  to a moving animated parent do not follow it yet.
 - **Online.** Leaderboards, online ghosts, online play and achievements. These are platform services, so they
   will be remade for this project rather than recreated 1:1. Saves are local only.
-- **Windows only.** There is no other platform build yet.
+- **Windows only.** Linux and macOS are next. The game code keeps Win32 out of the workspace, and audio already
+  goes through miniaudio; the renderer needs a backend beside the Direct3D 11 one.
 - **Rendering details:** a few visual differences remain, such as lens water, which is not on screen yet.
 - **Unfinished checks.** Some of what runs is not yet covered by an oracle case, as the table above shows.
 
@@ -91,6 +100,7 @@ The [inventory](docs/INVENTORY.md) is the full scope; this is what you would not
 | `engine/` | the engine library: platform, renderer, scene, assets (VUJB reader, pack), physics (Bullet 2.79 as retail ships it), utility; `engine/workspace/utility/*` holds the engine-side oracle checks |
 | `hydro/` | the game: world loader, water, boat, particles, event graph, game loop; `hydro/workspace/utility/*` holds the game-side checks; `main.cxx` |
 | `engine/impl/bullet`, `engine/impl/inflate` | vendored third-party code (Bullet, zlib licence; puff) |
+| `third_party/` | miniaudio (audio device output) and CELT 0.11 (the music streams' codec, the version FMOD shipped) |
 | `reference/` | earlier code kept for reference only - NOT compiled (it was written from inference and culled) |
 | `docs/` | the function inventory |
 | `hydro.slnx` | the solution |
@@ -139,12 +149,17 @@ hydro.exe                                   # the game: title sequence, then the
 hydro.exe --menu                            # skip the title sequence, straight to the menus
 hydro.exe --race Hydroelectric --mode Race --boat Vector --skin VectorSkin01
                                             # straight into a race (--course picks the course)
-hydro.exe --race Hydroelectric              # the level with no race
+hydro.exe --race Tropical --mode Race --boat Vector --skin VectorSkin01 --autopilot
+                                            # Monster Island, driven by the AI
+hydro.exe --race Hydroelectric              # the level with no race (a race needs --boat)
 hydro.exe --bench --still 200,400,800 --frames 820 --fixed-step 0.016666667 --race Hydroelectric --out <dir>
                                             # deterministic stills (the regression gate)
 hydro.exe --selftest                        # every oracle check; exit 0 = all pass (the -selftest build)
 hydro.exe --verbose                         # extra diagnostics
+hydro.exe --no-audio                        # no audio device (the audio runtime still runs)
 ```
+
+Every run writes `hydro.log` beside `hydro.exe`, however it is started; it can be read while the game runs.
 
 Other switches: `--unlock-all`, `--save-dir`, `--window-size`, `--frame-limit`, `--vsync`, `--fov`, `--language`,
 `--freecam`, `--no-pfx`, `--no-rig`, `--autopilot`, `--input-script`, `--draw-stats`, `--spike-log`.

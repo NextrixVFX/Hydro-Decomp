@@ -98,11 +98,7 @@ struct gfx_post_t
         // upright into it, so the present quad has to sample the other way. This quad is the radial blur
         // and the copy: once the boat is moving, +0x3F8 rises and the frame goes through that present,
         // which was turning the view upside down as the camera pulled back.
-#if HYDRO_HOST_WASM
-        static const float corners[ 16 ] = { -1.0f, -1.0f, 0.0f, 0.0f, 1.0f, -1.0f, 1.0f, 0.0f, -1.0f, 1.0f, 0.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f };
-#else
         static const float corners[ 16 ] = { -1.0f, -1.0f, 0.0f, 1.0f, 1.0f, -1.0f, 1.0f, 1.0f, -1.0f, 1.0f, 0.0f, 0.0f, 1.0f, 1.0f, 1.0f, 0.0f };
-#endif
         d.set_declaration( m_declaration->m_layout );
         d.cull( 0u );
         d.depth_enable( 0u );

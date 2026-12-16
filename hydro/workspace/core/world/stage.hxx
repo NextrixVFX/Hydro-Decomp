@@ -45,7 +45,7 @@
 #include <string>
 #include <vector>
 
-#if HYDRO_HOST_WINDOWS || HYDRO_HOST_WASM
+#if HYDRO_HOST_WINDOWS
 constexpr std::uint32_t k_gfx_cb_water = 0x594D70u;
 constexpr std::uint32_t k_gfx_cb_camera = 0x53AA90u;      // 0x53A9C0's record: 0x240 bytes into the statics 0x7594A0
 constexpr std::uint32_t k_gfx_cb_settings = 0x53ABA0u;    // 0x53AAB0's record: 0x58 bytes into the statics 0x7596E0

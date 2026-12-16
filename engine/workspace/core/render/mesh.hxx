@@ -818,8 +818,6 @@ void c_engine::api( void*& device, void*& context )
 #if HYDRO_HOST_WINDOWS
     device = g_device( ).device( );
     context = g_device( ).context( );
-#elif HYDRO_HOST_WASM
-    device = context = reinterpret_cast< void* >( static_cast< std::uintptr_t >( 1 ) );
 #else
     device = context = nullptr;
 #endif
@@ -848,12 +846,6 @@ void c_engine::chain( void*& view, void*& depth, int& width, int& height )
     depth = g_target( ).depth_target( );
     width = g_target( ).width( );
     height = g_target( ).height( );
-#elif HYDRO_HOST_WASM
-    // The canvas is the default framebuffer. A null view binds it; the size is what the viewport is built from.
-    view = nullptr;
-    depth = nullptr;
-    width = g_swap( ).width( );
-    height = g_swap( ).height( );
 #else
     ( void )view;
     ( void )depth;
@@ -888,9 +880,6 @@ void c_engine::device( void*& device, void*& context, void*& mirror )
     device = g_device( ).device( );
     context = g_device( ).context( );
     mirror = g_target( ).mirror_view( );
-#elif HYDRO_HOST_WASM
-    device = context = reinterpret_cast< void* >( static_cast< std::uintptr_t >( 1 ) );
-    mirror = nullptr;
 #endif
 }
 

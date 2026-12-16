@@ -147,9 +147,6 @@ void c_engine::display( int& width, int& height )
 #if HYDRO_HOST_WINDOWS
     if ( g_swap_instance == nullptr )
         return;
-#elif HYDRO_HOST_WASM
-    if ( g_swap_live == nullptr )
-        return;
 #endif
     width = g_swap( ).width( );
     height = g_swap( ).height( );
@@ -366,13 +363,3 @@ int c_engine::run( const char* title )
     return code;
 }
 
-#if HYDRO_HOST_WASM
-extern "C" void x87_sincos( float x, float* c, float* s )
-{
-    const double angle = static_cast< double >( x );
-    if ( c )
-        *c = static_cast< float >( std::cos( angle ) );
-    if ( s )
-        *s = static_cast< float >( std::sin( angle ) );
-}
-#endif
