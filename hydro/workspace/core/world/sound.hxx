@@ -52,6 +52,9 @@ struct sound_hooks_t
     int ( *group_event )( void* user, std::uint32_t group, const char* name, std::uint32_t* event ) = nullptr;
     // EventSystem::set3DListenerAttributes 0x64C310 (listener 0; position, velocity, forward, up).
     void ( *listener )( void* user, const float* position, const float* velocity, const float* forward, const float* up ) = nullptr;
+    // Ours: the race session is about to be thrown away - the events its holders registered are released as their
+    // destructors release them (setCallback( e, 0, 0 ), stop).
+    void ( *release_held )( void* user ) = nullptr;
 };
 
 // 0x41E060 (BoostMisfire, the name at boat +0x1A4), 0x41E100 (jump, +0x1BC), 0x41E1A0 (jump refused, +0x1D4) and

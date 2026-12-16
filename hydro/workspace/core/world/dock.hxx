@@ -41,6 +41,7 @@ inline void c_world::dock_tick( void* user, float )
 // 0x436230 on a fresh dock session.
 inline bool c_world::dock_make( const value_t& document )
 {
+    audio_race_release( );
     race_world_t lent = std::move( m_race.world );
     m_retail_boats.clear( );
     m_race = race_session_t{ };

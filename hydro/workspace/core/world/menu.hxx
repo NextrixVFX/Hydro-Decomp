@@ -170,7 +170,7 @@ inline ui_bind_hooks_t c_world::menu_hooks( int id )
     hooks.m_platform = ui_platform_of( menu_profile( ) );   // the saved state (world/external.hxx); --front-end-defaults keeps its test profile
     hooks.m_delta = [ this ] { return m_menu_dt; };
     hooks.m_sound = [ this ]( const char* name ) { ui_play( name ); };
-    hooks.m_category = m_settings_hooks.category;
+    hooks.m_category = [ this ]( const char* name, float v ) { if ( m_settings_hooks.category ) m_settings_hooks.category( name, v ); };   // late-bound: the settings hook is set by saves_enter
     hooks.m_touch_device = &m_touch;
     hooks.m_settings = &m_settings.ui;
     hooks.m_settings_platform = &m_settings_platform;

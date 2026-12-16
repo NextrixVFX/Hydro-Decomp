@@ -123,8 +123,21 @@ namespace audio
             instance_t* e = inst( h );
             if ( !e || !name ) return 1;
             const fev_event_t& ev = *e->tpl->ev;
+            // sub_1001E5F0: the instance's parameters by name through sub_10004950, FMOD's own case-insensitive
+            // compare (A-Z folded to a-z) - the game asks "intensity" of events whose parameter is "Intensity".
+            const auto same = []( const std::string& a, const char* b ) {
+                std::size_t i = 0;
+                for ( ;; ++i )
+                {
+                    char x = i < a.size( ) ? a[ i ] : '\0', y = b[ i ];
+                    if ( static_cast< unsigned char >( x - 'A' ) <= 25u ) x = static_cast< char >( x + 32 );
+                    if ( static_cast< unsigned char >( y - 'A' ) <= 25u ) y = static_cast< char >( y + 32 );
+                    if ( x != y ) return false;
+                    if ( !x ) return true;
+                }
+            };
             for ( std::size_t i = 0; i < ev.params.size( ); ++i )
-                if ( ev.params[ i ].name == name )
+                if ( same( ev.params[ i ].name, name ) )
                 {
                     if ( out ) *out = ( h << 8 ) | static_cast< std::uint32_t >( i + 1 );
                     return 0;
@@ -185,6 +198,24 @@ namespace audio
             m_listener_moved = true;
         }
         const fmodex_listener_t& listener( ) const { return m_listener; }
+
+        // What the race's destructors do through FMOD before their images go: every event registered with `callback`
+        // (0x50FBB0, its userdata a holder inside a boat / entity image) gets setCallback( e, 0, 0 ) and an immediate
+        // stop (VuAudioEmitterEntity 0x5F3A60, the boat slots' release). Answers how many were released.
+        int release_callbacks( std::uint32_t callback )
+        {
+            int n = 0;
+            for ( auto& t : m_templates )
+                for ( auto& e : t.instances )
+                    if ( e.callback == callback )
+                    {
+                        e.callback = 0;
+                        e.userdata = 0;
+                        event_stop( e, true, false );
+                        ++n;
+                    }
+            return n;
+        }
 
         // EventSystem::update 0x64C304, once per game frame, `dt_ms` the frame's time.
         void update( float dt_ms )

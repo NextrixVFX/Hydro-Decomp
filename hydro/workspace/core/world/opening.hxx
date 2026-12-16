@@ -53,6 +53,8 @@ inline bool race_session_start( race_session_t& s, const std::string& mode, cons
                                 const std::function< void( ) >& project_initialized = { } )
 {
     race_session_end( s );   // a session still running ends first (its VuGame release, its bodies' dtors)
+    if ( s.world.sound && s.world.sound->release_held )   // and its boats' / emitters' FMOD events with them
+        s.world.sound->release_held( s.world.sound->user );
     race_world_t lent = std::move( s.world );   // the world's services, set by c_world before the start (the HUD projects)
     s = race_session_t{ };
     s.world = std::move( lent );

@@ -531,8 +531,8 @@ inline void race_drive_driver( void* user, float dt )
     }
     if ( r.nuisance )
     {
-        // Slot 18 0x40DA90 = nuisance_driver_tick (boat pilots.hxx). Its audio-line hooks (the boat's DB
-        // "AudioLines", FMOD) are reached only with a target: absent here.
+        // Slot 18 0x40DA90 = nuisance_driver_tick (boat pilots.hxx). Its audio lines play once the DriverTarget plug
+        // (the start trigger plane's OnExit) has given it a target.
         ai_tick_t t;
         t.boat = r.d.boat;
         t.body = r.d.body;
@@ -548,9 +548,45 @@ inline void race_drive_driver( void* user, float dt )
         h.ai.controls.user = &r;
         h.ai.controls.misfire = []( void* u ) { race_drive_one_shot( race_drive_of( u ), 0x1A4 ); };   // 0x41E060
         h.ai.controls.voice = []( void* u, const char* line ) { race_session_vo_say( *race_drive_of( u ).session, race_drive_of( u ).d.boat, line, false ); };
-        // The boat's DB "AudioLines" (0x41D500 - the asset system, not wired): the count is answered -1 (the not-a-list
-        // answer, so no line is picked) and logged UNKNOWN.
-        h.line_count = []( void* u ) { race_unwired( *race_drive_of( u ).session, "the nuisance driver's AudioLines from the boat's DB 0x41D500 (the asset system, not wired) - answered -1, no line (UNKNOWN)" ); return -1; };
+        // The boat's DB (0x41D500: BoatDB's entry for the boat's "Boat") "Nuisance" / "AudioLines": the list's size (-1
+        // when not a list), element k's text ("" when not a string); the line's event through 0x50FBF0 on the driver's
+        // holder +0xF8 (the event at +0xFC, 0x50FBB0 its callback), FMOD start / set3DAttributes, and the stop as the
+        // holder's release (setCallback( e, 0, 0 ), stop( e, false )).
+        static const auto lines = []( void* u ) -> const value_t& {
+            race_drive_t& d = race_drive_of( u );
+            static const value_t none{ };
+            if ( !d.session->boat_db ) return none;
+            return member( member( member( member( *d.session->boat_db, "VuDBAsset" ), race_drive_boat( d ).boat.c_str( ) ), "Nuisance" ), "AudioLines" );
+        };
+        h.line_count = []( void* u ) { const value_t& l = lines( u ); return l.tag == 5 ? static_cast< int >( l.list.size( ) ) : -1; };
+        h.line = []( void* u, int k ) -> const char* {
+            const value_t& l = lines( u );
+            if ( l.tag != 5 || k < 0 || k >= static_cast< int >( l.list.size( ) ) ) return "";
+            const value_t& e = l.list[ static_cast< std::size_t >( k ) ];
+            return e.tag == 4 ? e.text.c_str( ) : "";
+        };
+        h.line_event = []( void* u, const char* name ) -> std::uint32_t {
+            race_drive_t& d = race_drive_of( u );
+            std::uint8_t* drv = d.nuisance_pilot.driver;
+            if ( !drv || !boat_audio_event_create( drv, 0xF8, name ? name : "", race_drive_fmod( d ) ) ) return 0u;
+            std::uint32_t e;
+            std::memcpy( &e, drv + 0xFC, 4 );
+            return e;
+        };
+        h.start = []( void* u, std::uint32_t e ) {
+            const sound_hooks_t* x = race_drive_sound( *race_drive_of( u ).session );
+            if ( x && x->start ) x->start( x->user, e );
+        };
+        h.attributes = []( void* u, std::uint32_t e, const float* pos, const float* vel ) {
+            const sound_hooks_t* x = race_drive_sound( *race_drive_of( u ).session );
+            if ( x && x->attributes ) x->attributes( x->user, e, pos, vel, nullptr );
+        };
+        h.stop = []( void* u, std::uint32_t e ) {
+            const sound_hooks_t* x = race_drive_sound( *race_drive_of( u ).session );
+            if ( !x ) return;
+            if ( x->set_callback ) x->set_callback( x->user, e, 0u, nullptr );
+            if ( x->stop ) x->stop( x->user, e, false );
+        };
         // The weak reference's release 0x40E4D0 (vt+0 of +0xE4) on the session's words (boat nuisance.hxx); the target
         // views go with it.
         h.user = &r;

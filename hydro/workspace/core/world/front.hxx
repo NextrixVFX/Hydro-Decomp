@@ -57,6 +57,7 @@
 //   registration (scene_frame calls the tick): platform / unread - hooks.
 inline void c_world::load_background( )
 {
+    audio_race_release( );
     m_race = race_session_t{ };
     const race_session_dbs_t dbs = race_dbs( );
     wipe_scene( );

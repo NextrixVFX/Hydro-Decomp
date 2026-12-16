@@ -1255,6 +1255,7 @@ public:
             load_background( );
             return;
         }
+        audio_race_release( );
         m_race = race_session_t{ };
         race_session_dbs_t dbs = race_dbs( );
         const auto text = []( const char* v ) { return std::string( v ? v : "" ); };
@@ -2539,6 +2540,7 @@ private:
             w.m_audio.events.listener( position, velocity, forward, up );
             w.m_audio_listener_set = true;
         };
+        h.release_held = []( void* u ) { static_cast< c_world* >( u )->audio_race_release( ); };
         h.group_event = []( void* u, std::uint32_t group, const char* name, std::uint32_t* ev ) {
             c_world& w = *static_cast< c_world* >( u );
             ++w.m_sound_calls[ 0 ];
@@ -2574,6 +2576,16 @@ private:
         };
         if ( c_engine::option( "no-audio" ) == nullptr )
             m_audio.mixer.open( );
+    }
+    // Before the race session (its boats, emitters, holders) is thrown away: their events released as their destructors
+    // would (events.hxx release_callbacks). Without it a finishing / stolen event's 0x50FBB0 wrote into freed memory.
+    void audio_race_release( )
+    {
+        if ( !m_audio_ready )
+            return;
+        const int n = m_audio.events.release_callbacks( g_sound_event_callback );
+        if ( n )
+            LOG_INFO( "audio: %d held events released with the race", n );
     }
 public:
     // After the scene's frame: the listener (the drawn camera), then VuAudio's update 0x4F9780.
