@@ -14,6 +14,21 @@
 #include <memory>
 #include <string>
 
+struct audio_reverb_state_t
+{
+    audio_reverb_t value;
+    std::string name_default;
+    std::uint8_t active_default = 1;
+    float min_default = 50.0f, max_default = 100.0f;
+};
+
+struct audio_ambient_reverb_state_t
+{
+    audio_ambient_reverb_t value;
+    std::string name_default;
+    std::uint8_t active_default = 1;
+};
+
 struct audio_emitter_state_t
 {
     audio_emitter_t value;
@@ -144,6 +159,10 @@ inline std::shared_ptr< void > audio_emitter_state_for( const std::string& cls )
         return std::make_shared< key_motion_state_t >( );
     if ( cls == "VuKeyframeEntity" )
         return std::make_shared< keyframe_state_t >( );
+    if ( cls == "VuAudioReverbEntity" )
+        return std::make_shared< audio_reverb_state_t >( );
+    if ( cls == "VuAudioAmbientReverbEntity" )
+        return std::make_shared< audio_ambient_reverb_state_t >( );
     return cls == "VuAudioEmitterEntity" ? std::make_shared< audio_emitter_state_t >( ) : nullptr;
 }
 
@@ -236,6 +255,22 @@ inline void audio_emitter_load_properties( entity_t& e, const value_t& p )
         property_float( p, "Drops Per Second", s.drops, s.drops_default, false );
         return;
     }
+    if ( e.m_type == "VuAudioReverbEntity" && e.m_state )   // the ctor 0x5F2C20's nodes
+    {
+        audio_reverb_state_t& r = *static_cast< audio_reverb_state_t* >( e.m_state.get( ) );
+        property_string( p, "Reverb Name", r.value.name, r.name_default );
+        property_bool( p, "Initially Active", r.value.initially_active, r.active_default );
+        property_float( p, "Min Distance", r.value.min_distance, r.min_default, false );
+        property_float( p, "Max Distance", r.value.max_distance, r.max_default, false );
+        return;
+    }
+    if ( e.m_type == "VuAudioAmbientReverbEntity" && e.m_state )   // the ctor 0x5F2510's nodes
+    {
+        audio_ambient_reverb_state_t& r = *static_cast< audio_ambient_reverb_state_t* >( e.m_state.get( ) );
+        property_string( p, "Reverb Name", r.value.name, r.name_default );
+        property_bool( p, "Initially Active", r.value.initially_active, r.active_default );
+        return;
+    }
     if ( e.m_type != "VuAudioEmitterEntity" || !e.m_state )
         return;
     audio_emitter_state_t& s = *static_cast< audio_emitter_state_t* >( e.m_state.get( ) );
@@ -265,5 +300,16 @@ inline void audio_emitter_mark_properties( entity_t& e )
         audio_emitter_state_t& s = *static_cast< audio_emitter_state_t* >( e.m_state.get( ) );
         s.name_default = s.value.event_name;
         s.active_default = s.value.initially_active;
+    }
+    if ( e.m_type == "VuAudioReverbEntity" && e.m_state )
+    {
+        audio_reverb_state_t& r = *static_cast< audio_reverb_state_t* >( e.m_state.get( ) );
+        r.name_default = r.value.name; r.active_default = r.value.initially_active;
+        r.min_default = r.value.min_distance; r.max_default = r.value.max_distance;
+    }
+    if ( e.m_type == "VuAudioAmbientReverbEntity" && e.m_state )
+    {
+        audio_ambient_reverb_state_t& r = *static_cast< audio_ambient_reverb_state_t* >( e.m_state.get( ) );
+        r.name_default = r.value.name; r.active_default = r.value.initially_active;
     }
 }

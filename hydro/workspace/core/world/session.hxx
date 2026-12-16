@@ -1997,6 +1997,20 @@ inline void race_session_level_bodies( race_session_t& s, entity_t& tree, const 
         // VuControlKeyframeEntity's slot 6 is VuEntity's (its vtable 0x7528AC +0x18 = 0x401560, a bare ret).
         if ( e.m_type == "VuControlKeyframeEntity" )
             return;
+        // VuAudioReverbEntity's slot 6 0x5F30B0 / VuAudioAmbientReverbEntity's 0x5F27E0 (world/sound.hxx).
+        if ( e.m_type == "VuAudioReverbEntity" && e.m_state && s.world.sound )
+        {
+            const transform_component_t* et = entity_transform( e );
+            const float zero[ 3 ] = { 0.0f, 0.0f, 0.0f };
+            audio_reverb_game_init( static_cast< audio_reverb_state_t* >( e.m_state.get( ) )->value, et ? et->world + 12 : zero, *s.world.sound );
+            return;
+        }
+        if ( e.m_type == "VuAudioAmbientReverbEntity" && e.m_state && s.world.sound )
+        {
+            audio_ambient_reverb_t& r = static_cast< audio_ambient_reverb_state_t* >( e.m_state.get( ) )->value;
+            audio_ambient_reverb_set_active( r, r.initially_active != 0, *s.world.sound );
+            return;
+        }
         // VuAudioEmitterEntity's slot 6 0x5F3B30 (world/sound.hxx audio_emitter_game_init: plays when Initially Active).
         if ( e.m_type == "VuAudioEmitterEntity" && e.m_state )
         {

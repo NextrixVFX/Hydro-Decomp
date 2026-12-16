@@ -11,6 +11,7 @@
 
 #include <workspace/core/audio/bank.hxx>
 #include <workspace/core/audio/dsp.hxx>
+#include <workspace/core/audio/reverb.hxx>
 
 #include <algorithm>
 #include <cmath>
@@ -45,6 +46,7 @@ namespace audio
         bool ended = false;          // a oneshot ran out (the owner reads it, then stops the voice)
         float hist[ 2 ] = { }, hist_next[ 2 ] = { };   // a stream's interpolation window
         std::vector< dsp_t > fx;     // its layer's effects, in order (dsp.hxx)
+        float send = 0.0f;           // the reverb send relative to its levels (reverb.hxx; 0 = none)
     };
 
     struct mixer_t
@@ -135,6 +137,21 @@ namespace audio
             }
         }
 
+        // The voice's reverb send as a ratio of its dry levels (events.hxx computes FMOD's send / dry).
+        void set_send( std::uint32_t id, float ratio )
+        {
+            std::lock_guard< std::mutex > lock( m_mutex );
+            if ( voice_t* v = find( id ) ) v->send = ratio;
+        }
+
+        // The 3D/ambient reverb's morphed properties (null = OFF: the DSP stays but receives nothing to keep).
+        void set_reverb( const reverb_props_t& p )
+        {
+            std::lock_guard< std::mutex > lock( m_mutex );
+            m_reverb_target = p;
+            m_reverb_dirty = true;
+        }
+
         void pause( std::uint32_t id, bool paused )
         {
             std::lock_guard< std::mutex > lock( m_mutex );
@@ -172,12 +189,14 @@ namespace audio
             std::fill( out, out + 2 * frames, 0.0f );
             std::lock_guard< std::mutex > lock( m_mutex );
             m_scratch.resize( 2 * static_cast< std::size_t >( frames ) );
+            m_wet.assign( 2 * static_cast< std::size_t >( frames ), 0.0f );
+            bool any_wet = false;
             for ( voice_t& v : m_voices )
             {
                 if ( v.paused || v.ended )
                     continue;
                 float* dst = out;
-                if ( !v.fx.empty( ) )
+                if ( !v.fx.empty( ) || v.send > 0.0f )
                 {
                     std::fill( m_scratch.begin( ), m_scratch.end( ), 0.0f );
                     dst = m_scratch.data( );
@@ -186,14 +205,32 @@ namespace audio
                     mix_stream( v, dst, frames, rate );
                 else if ( v.wave && v.wave->frames > 0 )
                     mix_wave( v, dst, frames, rate );
-                if ( !v.fx.empty( ) )
+                if ( !v.fx.empty( ) || v.send > 0.0f )
                 {
                     const auto by = m_bypass.find( v.id );
                     for ( std::size_t k = 0; k < v.fx.size( ); ++k )
                         if ( by == m_bypass.end( ) || k >= by->second.size( ) || !by->second[ k ] )
                             v.fx[ k ].process( m_scratch.data( ), frames );
                     for ( unsigned i = 0; i < 2 * frames; ++i ) out[ i ] += m_scratch[ i ];
+                    if ( v.send > 0.0f )
+                    {
+                        any_wet = true;
+                        for ( unsigned i = 0; i < 2 * frames; ++i ) m_wet[ i ] += m_scratch[ i ] * v.send;
+                    }
                 }
+            }
+            // The 3D reverb DSP (sys+0x61A0's SFX reverb): its input channels summed to mono, its wet into the output.
+            if ( m_reverb_dirty )
+            {
+                if ( !m_reverb.made ) m_reverb.create( static_cast< float >( rate ) );
+                m_reverb.apply( m_reverb_target );
+                m_reverb_dirty = false;
+            }
+            if ( m_reverb.made )
+            {
+                m_mono.resize( frames );
+                for ( unsigned i = 0; i < frames; ++i ) m_mono[ i ] = any_wet ? m_wet[ 2 * i ] + m_wet[ 2 * i + 1 ] : 0.0f;
+                m_reverb.process( m_mono.data( ), out, frames );
             }
             for ( unsigned i = 0; i < 2 * frames; ++i )
                 out[ i ] = std::clamp( out[ i ], -1.0f, 1.0f );
@@ -290,5 +327,9 @@ namespace audio
         std::vector< voice_t > m_voices;
         std::vector< float > m_scratch;
         std::map< std::uint32_t, std::vector< bool > > m_bypass;
+        std::vector< float > m_wet, m_mono;
+        sfx_reverb_t m_reverb;
+        reverb_props_t m_reverb_target;
+        bool m_reverb_dirty = false;
     };
 }

@@ -55,7 +55,83 @@ struct sound_hooks_t
     // Ours: the race session is about to be thrown away - the events its holders registered are released as their
     // destructors release them (setCallback( e, 0, 0 ), stop).
     void ( *release_held )( void* user ) = nullptr;
+    // FMOD reverb: EventSystem::createReverb 0x64C2E8 (0 = none), EventReverb set3DAttributes (vt+4) + setProperties
+    // (vt+12) with the preset found by name (VuAudio's map, sub_4F22B0; a miss keeps FMOD_PRESET_OFF), setActive (vt+20),
+    // release (vt+0), and EventSystem::setReverbAmbientProperties 0x64C2EC (null = FMOD_PRESET_OFF).
+    std::uint32_t ( *reverb_create )( void* user ) = nullptr;
+    void ( *reverb_set )( void* user, std::uint32_t reverb, const float* position, float min_distance, float max_distance, const char* preset ) = nullptr;
+    void ( *reverb_active )( void* user, std::uint32_t reverb, bool active ) = nullptr;
+    void ( *reverb_release )( void* user, std::uint32_t reverb ) = nullptr;
+    void ( *reverb_ambient )( void* user, const char* preset ) = nullptr;
 };
+
+// VuAudioReverbEntity (ctor 0x5F2C20): "Reverb Name" +100, "Initially Active" +124 (1), "Min Distance" +128 (50),
+// "Max Distance" +132 (100), +136 active, +140 the FMOD EventReverb.
+struct audio_reverb_t
+{
+    std::string name;
+    std::uint8_t initially_active = 1;
+    float min_distance = 50.0f, max_distance = 100.0f;
+    bool active = false;
+    std::uint32_t reverb = 0;
+};
+
+// 0x5F3210: with a reverb and a name - set3DAttributes( the transform's world position +0x80, min, max ), then
+// setProperties( the preset by name, else OFF ). (Its layout bounds are the editor's.)
+inline void audio_reverb_apply( audio_reverb_t& r, const float* position, const sound_hooks_t& h )
+{
+    if ( r.reverb && !r.name.empty( ) && h.reverb_set )
+        h.reverb_set( h.user, r.reverb, position, r.min_distance, r.max_distance, r.name.c_str( ) );
+}
+
+// Slot 6 0x5F30B0 (gameInitialize): createReverb (VuAudio enabled), 0x5F3210, active = Initially Active, setActive.
+inline void audio_reverb_game_init( audio_reverb_t& r, const float* position, const sound_hooks_t& h )
+{
+    if ( h.reverb_create )
+        r.reverb = h.reverb_create( h.user );
+    audio_reverb_apply( r, position, h );
+    r.active = r.initially_active != 0;
+    if ( r.reverb && h.reverb_active )
+        h.reverb_active( h.user, r.reverb, r.active );
+}
+
+// "Activate" 0x5F31B0 / "Deactivate" 0x5F31E0.
+inline void audio_reverb_set_active( audio_reverb_t& r, bool on, const sound_hooks_t& h )
+{
+    r.active = on;
+    if ( r.reverb && h.reverb_active )
+        h.reverb_active( h.user, r.reverb, on );
+}
+
+// Slot 7 0x5F3120 (gameRelease): release.
+inline void audio_reverb_game_release( audio_reverb_t& r, const sound_hooks_t& h )
+{
+    if ( r.reverb && h.reverb_release )
+        h.reverb_release( h.user, r.reverb );
+    r.reverb = 0;
+}
+
+// VuAudioAmbientReverbEntity (ctor 0x5F2510): "Reverb Name" +96, "Initially Active" +120 (1), +121 active.
+struct audio_ambient_reverb_t
+{
+    std::string name;
+    std::uint8_t initially_active = 1;
+    bool active = false;
+};
+
+// "Activate" 0x5F2850: active; with a name, setReverbAmbientProperties( the preset, else OFF ). "Deactivate"
+// 0x5F2980: inactive, setReverbAmbientProperties( OFF ). Slot 6 0x5F27E0 runs one by Initially Active; no gameRelease.
+inline void audio_ambient_reverb_set_active( audio_ambient_reverb_t& r, bool on, const sound_hooks_t& h )
+{
+    r.active = on;
+    if ( !h.reverb_ambient ) return;
+    if ( on )
+    {
+        if ( !r.name.empty( ) ) h.reverb_ambient( h.user, r.name.c_str( ) );
+    }
+    else
+        h.reverb_ambient( h.user, nullptr );
+}
 
 // 0x41E060 (BoostMisfire, the name at boat +0x1A4), 0x41E100 (jump, +0x1BC), 0x41E1A0 (jump refused, +0x1D4) and
 // 0x41E240 (destroyed, +0x1EC) are one body (thiscall the boat): getEvent( name, 1, &event ) and on FMOD_OK

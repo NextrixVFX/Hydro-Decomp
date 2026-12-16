@@ -16,6 +16,7 @@
 #include <workspace/core/audio/fev.hxx>
 #include <workspace/core/audio/fmodex.hxx>
 #include <workspace/core/audio/mixer.hxx>
+#include <workspace/core/audio/reverb.hxx>
 #include <workspace/utility/logger.hxx>
 
 #include <algorithm>
@@ -220,9 +221,87 @@ namespace audio
             return n;
         }
 
+        // ---- reverb (SPEC-reverb.md) ----
+        // The presets: every loaded project's reverb definitions by name (a later one of the same name replaces it).
+        bool reverb_preset( const char* name, reverb_props_t& out )
+        {
+            if ( !name ) return false;
+            if ( m_master.name.empty( ) ) project( "Global" );
+            const auto it = m_presets.find( name );
+            if ( it == m_presets.end( ) ) return false;
+            out = it->second;
+            return true;
+        }
+        // EventSystem::createReverb (System::createReverb sub_100CE150: active, 3D, no DSP of its own; marks 3D in use).
+        std::uint32_t reverb_create( )
+        {
+            m_reverbs.push_back( { } );
+            m_reverb_in_use = true;
+            return static_cast< std::uint32_t >( m_reverbs.size( ) );
+        }
+        void reverb_attributes( std::uint32_t id, const float* pos, float mn, float mx )   // Reverb::set3DAttributes 0x10081200
+        {
+            if ( id == 0 || id > m_reverbs.size( ) ) return;
+            zone_t& z = m_reverbs[ id - 1 ];
+            if ( pos ) { z.pos[ 0 ] = pos[ 0 ]; z.pos[ 1 ] = pos[ 1 ]; z.pos[ 2 ] = pos[ 2 ]; }
+            z.mn = mn > mx ? mx : mn;
+            z.mx = mx;
+        }
+        void reverb_properties( std::uint32_t id, const reverb_props_t& p )
+        {
+            if ( id && id <= m_reverbs.size( ) ) m_reverbs[ id - 1 ].props = reverb_clamp( p );
+        }
+        void reverb_active( std::uint32_t id, bool on )
+        {
+            if ( id && id <= m_reverbs.size( ) ) m_reverbs[ id - 1 ].active = on;
+        }
+        void reverb_release( std::uint32_t id )
+        {
+            if ( id && id <= m_reverbs.size( ) ) { m_reverbs[ id - 1 ].used = false; m_reverbs[ id - 1 ].active = false; }
+        }
+        void reverb_release_all( )
+        {
+            for ( zone_t& z : m_reverbs ) { z.used = false; z.active = false; }
+        }
+        // EventSystem::setReverbAmbientProperties (System::setReverbAmbientProperties: sys+0x64E4).
+        void reverb_ambient( const reverb_props_t& p )
+        {
+            m_ambient = p;
+            bool zones = false;
+            for ( const zone_t& z : m_reverbs ) zones = zones || z.used;
+            m_reverb_in_use = zones || p.environment != -1;   // sys+0x64E0: 0 only for OFF with no 3D reverbs
+        }
+
         // EventSystem::update 0x64C304, once per game frame, `dt_ms` the frame's time.
         void update( float dt_ms )
         {
+            // System::update's first step: the 3D reverb morph (sub_100CFB90) into the SFX reverb DSP.
+            if ( mixer && m_reverb_in_use )
+            {
+                reverb_morph_t mo;
+                for ( const zone_t& z : m_reverbs )
+                {
+                    if ( !z.used || !z.active ) continue;
+                    const float w = reverb_weight( m_listener.pos, z.pos, z.mn, z.mx );
+                    if ( w >= 0.001f ) { mo.accumulate( z.props, w ); mo.total += w; }
+                }
+                if ( mo.total < 1.0f )
+                {
+                    if ( m_ambient.environment == -1 ) mo.a[ 1 ] += std::exp( -20.000001f ) * ( 1.0f - mo.total );
+                    else mo.accumulate( m_ambient, 1.0f - mo.total );
+                    mo.total = 1.0f;
+                }
+                const reverb_props_t out = reverb_clamp( mo.average( 1.0f / mo.total ) );
+                if ( std::memcmp( &out, &m_reverb_last, sizeof( out ) ) != 0 )
+                {
+                    int zones = 0;
+                    for ( const zone_t& z : m_reverbs ) zones += z.used && z.active ? 1 : 0;
+                    LOG_VERBOSE( "audio: reverb now Room %d RoomHF %d Decay %.2f Refl %d Reverb %d (%d zones active, zone weight %.2f)",
+                                 out.room, out.room_hf, out.decay_time, out.reflections, out.reverb, zones, mo.total );
+                    m_reverb_last = out;
+                    mixer->set_reverb( out );
+                }
+            }
             for ( auto& t : m_templates )
                 for ( auto& e : t.instances )
                     if ( e.playing )
@@ -373,6 +452,7 @@ namespace audio
                 }
             }
             p->sd.resize( p->fev.defs.size( ) );
+            for ( const auto& d : p->fev.reverbs ) m_presets[ d.first ] = d.second;
             merge_category( m_master, p->fev.category );
             project_t* raw = p.get( );
             for ( const fev_event_t& ev : raw->fev.events )
@@ -1080,17 +1160,25 @@ namespace audio
                         // fmodex (fmodex.hxx): the 3D distance volume blended by the pan level, the whole clamped to 1
                         // (sub_100A4C70), then the speaker matrix (3D: sub_100A19E0; 2D at pan 0: sub_100A5610).
                         float m[ 4 ];
-                        float total = vol;
+                        // the reverb's Direct (dry) / Room (wet) from the event's dB (sub_10014EC0 -> mB), applied by
+                        // fmodex as 10^(mB / 2000) (sub_100A4610 / sub_100A4FE0)
+                        const auto mb = []( float db ) { return db <= -60.0f ? -10000 : static_cast< int >( db * 100.0f + ( db >= 0.0f ? 0.5f : -0.5f ) ); };
+                        float total = vol * std::pow( 10.0f, mb( ev.reverb_dry ) * 0.0005f );
+                        float send = 0.0f;
                         if ( ev.mode & 0x10 )
                         {
                             const float p[ 3 ] = { e.pos[ 0 ] + c.offset[ 0 ], e.pos[ 1 ] + c.offset[ 1 ], e.pos[ 2 ] + c.offset[ 2 ] };
                             const float pl = ev.pan_level_3d;
-                            total *= fmodex_distance_volume( m_listener, ev.mode, ev.min_distance, ev.max_distance, p ) * pl + ( 1.0f - pl );
+                            const float dv = fmodex_distance_volume( m_listener, ev.mode, ev.min_distance, ev.max_distance, p );
+                            total *= dv * pl + ( 1.0f - pl );
                             fmodex_levels_3d( m_listener, ev.mode, pl, ev.spread, p, c.channels, m );
+                            // the wet send follows distance and the volumes, not the cone, pan level or Direct; 2D never sends
+                            if ( m_reverb_in_use ) send = std::fmin( std::pow( 10.0f, mb( ev.reverb_wet ) * 0.0005f ) * dv * vol, 1.0f );
                         }
                         else
                             fmodex_levels_2d( c.channels, m );
                         total = std::fmin( std::fmax( total, -1.0f ), 1.0f );
+                        mixer->set_send( c.voice, total > 0.0f ? send / total : 0.0f );
                         for ( float& k : m ) k *= total;
                         mixer->set( c.voice, m, freq * group_pitch );
                         if ( fx_n ) mixer->set_fx( c.voice, fx, fx_n );
@@ -1110,6 +1198,12 @@ namespace audio
         std::map< std::string, int > m_by_path;
         std::set< std::string > m_missing;
         std::vector< std::string > m_groups;
+        struct zone_t { bool used = true, active = true; float pos[ 3 ] = { }, mn = 0.0f, mx = 0.0f; reverb_props_t props; };
+        std::vector< zone_t > m_reverbs;
+        reverb_props_t m_ambient;
+        reverb_props_t m_reverb_last{ };
+        bool m_reverb_in_use = false;
+        std::map< std::string, reverb_props_t > m_presets;
         category_t m_master;
         fmodex_listener_t m_listener;
         bool m_listener_moved = true;

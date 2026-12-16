@@ -275,6 +275,25 @@ inline c_world::retval_t c_world::dispatch( const std::string& entity, const std
         return retval_t{};
     }
 
+    // VuAudioReverbEntity's "Activate" 0x5F31B0 / "Deactivate" 0x5F31E0; VuAudioAmbientReverbEntity's 0x5F2850 / 0x5F2980.
+    {
+        const auto rv = m_entities.find( entity );
+        if ( rv != m_entities.end( ) && rv->second->m_state && ( plug == "Activate" || plug == "Deactivate" ) )
+        {
+            if ( rv->second->m_type == "VuAudioReverbEntity" )
+            {
+                audio_reverb_set_active( static_cast< audio_reverb_state_t* >( rv->second->m_state.get( ) )->value, plug == "Activate", m_sound );
+                ++m_fired;
+                return retval_t{};
+            }
+            if ( rv->second->m_type == "VuAudioAmbientReverbEntity" )
+            {
+                audio_ambient_reverb_set_active( static_cast< audio_ambient_reverb_state_t* >( rv->second->m_state.get( ) )->value, plug == "Activate", m_sound );
+                ++m_fired;
+                return retval_t{};
+            }
+        }
+    }
     // VuAudioEmitterEntity's inputs (world/sound.hxx, the water agent's - case audio_emitter): Start 0x5F3B80 (play at the
     // transform's world position, +0x80) and Stop 0x5F3BE0, on the entity's state (world/emitters.hxx) and the audio platform.
     const auto em = m_entities.find( entity );

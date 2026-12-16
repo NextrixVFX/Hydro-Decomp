@@ -2545,6 +2545,23 @@ private:
             w.m_audio_listener_set = true;
         };
         h.release_held = []( void* u ) { static_cast< c_world* >( u )->audio_race_release( ); };
+        h.reverb_create = []( void* u ) { c_world& w = *static_cast< c_world* >( u ); w.audio_init( ); return w.m_audio.events.reverb_create( ); };
+        h.reverb_set = []( void* u, std::uint32_t r, const float* pos, float mn, float mx, const char* preset ) {
+            c_world& w = *static_cast< c_world* >( u );
+            w.m_audio.events.reverb_attributes( r, pos, mn, mx );
+            audio::reverb_props_t p;   // FMOD_PRESET_OFF unless the name is found
+            w.m_audio.events.reverb_preset( preset, p );
+            w.m_audio.events.reverb_properties( r, p );
+        };
+        h.reverb_active = []( void* u, std::uint32_t r, bool on ) { static_cast< c_world* >( u )->m_audio.events.reverb_active( r, on ); };
+        h.reverb_release = []( void* u, std::uint32_t r ) { static_cast< c_world* >( u )->m_audio.events.reverb_release( r ); };
+        h.reverb_ambient = []( void* u, const char* preset ) {
+            c_world& w = *static_cast< c_world* >( u );
+            w.audio_init( );
+            audio::reverb_props_t p;
+            if ( preset ) w.m_audio.events.reverb_preset( preset, p );
+            w.m_audio.events.reverb_ambient( p );
+        };
         h.group_event = []( void* u, std::uint32_t group, const char* name, std::uint32_t* ev ) {
             c_world& w = *static_cast< c_world* >( u );
             ++w.m_sound_calls[ 0 ];
@@ -2588,6 +2605,7 @@ private:
         if ( !m_audio_ready )
             return;
         const int n = m_audio.events.release_callbacks( g_sound_event_callback );
+        m_audio.events.reverb_release_all( );   // the level's VuAudioReverbEntity gameRelease 0x5F3120
         if ( n )
             LOG_INFO( "audio: %d held events released with the race", n );
     }

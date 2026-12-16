@@ -7,6 +7,8 @@
 // FMOD::EventSystemI::load). hydro-tools/audio/fev.py is the same parser in Python and consumes all 13 of the pack's
 // projects exactly up to their (empty) composition chunk; this file is its port.
 
+#include <workspace/core/audio/reverb.hxx>
+
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -108,6 +110,7 @@ namespace audio
         std::vector< std::array< std::uint8_t, 74 > > defdefs;
         std::vector< fev_def_t > defs;
         std::vector< fev_point_t > points;     // EPRP
+        std::vector< std::pair< std::string, reverb_props_t > > reverbs;   // the reverb definitions (presets)
     };
 
     struct fev_reader_t
@@ -381,8 +384,30 @@ namespace audio
             }
             out.defs.push_back( std::move( d ) );
         }
+        // The reverb definitions (EventSystemI::load, version >= 0x1C0000): the name, then 33 words - Room, RoomHF, -,
+        // DecayTime, DecayHFRatio, Reflections, ReflectionsDelay, Reverb, ReverbDelay, Diffusion, Density, HFReference,
+        // RoomLF, LFReference, Instance, Environment, -, EnvDiffusion, RoomLF, DecayLFRatio, - x 8, ModulationTime,
+        // ModulationDepth, -, LFReference, Flags (the second RoomLF / LFReference overwrite the first).
         const std::uint32_t reverbs = r.u32( );
-        for ( std::uint32_t i = 0; i < reverbs && r.ok; ++i ) { r.str( ); r.skip( 0x30 + 0x08 + 0x4C ); }
+        for ( std::uint32_t i = 0; i < reverbs && r.ok; ++i )
+        {
+            std::pair< std::string, reverb_props_t > d;
+            d.first = r.str( );
+            if ( !r.need( 132 ) ) break;
+            std::uint32_t w[ 33 ];
+            std::memcpy( w, r.p + r.o, 132 );
+            r.o += 132;
+            const auto f = [ & ]( int k ) { float v; std::memcpy( &v, &w[ k ], 4 ); return v; };
+            const auto i32 = [ & ]( int k ) { return static_cast< int >( w[ k ] ); };
+            reverb_props_t& q = d.second;
+            q.room = i32( 0 ); q.room_hf = i32( 1 ); q.decay_time = f( 3 ); q.decay_hf_ratio = f( 4 );
+            q.reflections = i32( 5 ); q.reflections_delay = f( 6 ); q.reverb = i32( 7 ); q.reverb_delay = f( 8 );
+            q.diffusion = f( 9 ); q.density = f( 10 ); q.hf_reference = f( 11 ); q.room_lf = i32( 12 ); q.lf_reference = f( 13 );
+            q.instance = i32( 14 ); q.environment = i32( 15 ); q.env_diffusion = f( 17 ); q.room_lf = i32( 18 );
+            q.decay_lf_ratio = f( 19 ); q.modulation_time = f( 28 ); q.modulation_depth = f( 29 ); q.lf_reference = f( 31 );
+            q.flags = w[ 32 ];
+            out.reverbs.push_back( d );
+        }
         return r.ok;
     }
 }
